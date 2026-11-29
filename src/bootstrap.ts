@@ -7,18 +7,27 @@ import { ZodValidationPipe } from 'nestjs-zod';
 export function configureApp(app: NestExpressApplication): void {
   const config = app.get(ConfigService);
 
-  // B2: доверяем ровно N прокси. `true` доверял бы любому пиру, и подделка
-  // X-Forwarded-For обходила бы throttler и дедупликацию просмотров.
   app.set('trust proxy', config.get<number>('TRUST_PROXY_HOPS', 0));
 
-  // B5: CSP выключен — ответы JSON, а CSP ломает Swagger UI.
-  // Включение CSP — шаг 3.4, вместе с гейтингом Swagger по NODE_ENV.
-  app.use(helmet({ contentSecurityPolicy: false }));
+  // B5: CSP включён. frame-ancestors защищает от clickjacking.
+  // Swagger выключен в проде (main.ts), поэтому CSP не ломает /docs.
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          scriptSrc: ["'self'"],
+          imgSrc: ["'self'", 'data:', 'https:'],
+          frameAncestors: ["'self'"],
+        },
+      },
+    }),
+  );
 
   app.use(cookieParser());
   app.useGlobalPipes(new ZodValidationPipe());
 
-  // B1 / AUTH-05: whitelist вместо origin: true с credentials.
   const origins = config
     .get<string>('CORS_ORIGINS', 'http://localhost:5173')
     .split(',')
