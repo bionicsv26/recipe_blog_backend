@@ -1,13 +1,12 @@
 // @ts-check
 import eslint from '@eslint/js';
+import { defineConfig, globalIgnores } from 'eslint/config';
 import eslintPluginPrettierRecommended from 'eslint-plugin-prettier/recommended';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
-export default tseslint.config(
-  {
-    ignores: ['eslint.config.mjs'],
-  },
+export default defineConfig(
+  globalIgnores(['eslint.config.mjs']),
   eslint.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   eslintPluginPrettierRecommended,
@@ -29,7 +28,7 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-floating-promises': 'warn',
       '@typescript-eslint/no-unsafe-argument': 'warn',
-      "prettier/prettier": ["error", { endOfLine: "auto" }],
+      'prettier/prettier': ['error', { endOfLine: 'auto' }],
     },
   },
   {
@@ -42,6 +41,19 @@ export default tseslint.config(
           argsIgnorePattern: '^_',
           varsIgnorePattern: '^_',
           ignoreRestSiblings: true,
+        },
+      ],
+      // PRISMA-04: raw SQL только через тегированные шаблоны
+      'no-restricted-properties': [
+        'error',
+        {
+          property: '$queryRawUnsafe',
+          message: 'Используйте $queryRaw с тегированным шаблоном (PRISMA-04)',
+        },
+        {
+          property: '$executeRawUnsafe',
+          message:
+            'Используйте $executeRaw с тегированным шаблоном (PRISMA-04)',
         },
       ],
       // TODO PR12: убрать any в guard/декораторе (AUTH-27, CMN-01, CASL-06/21)
