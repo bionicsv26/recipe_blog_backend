@@ -35,8 +35,9 @@ export class RedisService implements OnModuleDestroy {
     return this.redisClient;
   }
 
-  async onModuleDestroy() {
-    await this.redisClient.quit();
+  async onModuleDestroy(): Promise<void> {
+    this.logger.log('Закрываем соединение с Redis...');
+    await this.client.quit();
   }
 
   // --- Методы для Refresh Token & Sessions ---

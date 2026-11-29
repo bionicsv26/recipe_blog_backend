@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   S3Client,
@@ -10,7 +10,7 @@ import {
 } from '@aws-sdk/client-s3';
 
 @Injectable()
-export class MediaService {
+export class MediaService implements OnModuleDestroy {
   private readonly logger = new Logger(MediaService.name);
   private readonly s3Client: S3Client;
   private readonly bucketName: string;
@@ -37,6 +37,10 @@ export class MediaService {
       forcePathStyle: true,
       tls: useSSL,
     });
+  }
+
+  onModuleDestroy(): void {
+    this.s3Client.destroy();
   }
 
   /**

@@ -9,6 +9,8 @@ async function bootstrap() {
 
   configureApp(app);
 
+  app.enableShutdownHooks();
+
   // Swagger документация
   setupSwagger(app);
 
