@@ -6,6 +6,24 @@ export const envValidationSchema = Joi.object({
     .valid('development', 'production', 'test')
     .default('development'),
   PORT: Joi.number().port().default(3000),
+  // Через запятую: http://localhost:5173,https://app.example.com
+  CORS_ORIGINS: Joi.string()
+    .custom((value: string, helpers) => {
+      const parts = value
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (parts.length === 0) return helpers.error('any.invalid');
+      for (const part of parts) {
+        if (!/^https?:\/\/[^\s,]+$/.test(part))
+          return helpers.error('any.invalid');
+      }
+      return value;
+    })
+    .default('http://localhost:5173'),
+
+  // Сколько прокси перед приложением. 0 = не доверять X-Forwarded-For.
+  TRUST_PROXY_HOPS: Joi.number().integer().min(0).max(10).default(0),
 
   // PostgreSQL
   POSTGRES_USER: Joi.string().required(),
