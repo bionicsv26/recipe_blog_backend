@@ -1,33 +1,28 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import {
-  HealthIndicatorResult,
   HealthIndicatorService,
+  HealthIndicatorResult,
 } from '@nestjs/terminus';
 import { RedisService } from '../redis/redis.service';
 
 @Injectable()
 export class RedisHealthIndicator {
+  private readonly logger = new Logger(RedisHealthIndicator.name);
+
   constructor(
+    private readonly redis: RedisService,
     private readonly healthIndicatorService: HealthIndicatorService,
-    private readonly redisService: RedisService,
   ) {}
 
-  async isHealthy(key: string): Promise<HealthIndicatorResult> {
-    const indicator = this.healthIndicatorService.check(key);
+  async isHealthy(): Promise<HealthIndicatorResult> {
+    const indicator = this.healthIndicatorService.check('redis');
 
     try {
-      const ping = await this.redisService.client.ping();
-      const isOk = ping === 'PONG';
-
-      if (isOk) {
-        return indicator.up();
-      }
-      throw indicator.down({ message: `Unexpected ping response: ${ping}` });
+      await this.redis.client.ping();
+      return indicator.up();
     } catch (error) {
-      if ((error as Record<string, unknown>)?.[key]) {
-        throw error;
-      }
-      throw indicator.down({ message: (error as Error).message });
+      this.logger.error('Redis health check failed', error);
+      return indicator.down({ message: 'Redis unavailable' });
     }
   }
 }

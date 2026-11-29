@@ -1,24 +1,26 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import {
-  HealthIndicatorResult,
   HealthIndicatorService,
+  HealthIndicatorResult,
 } from '@nestjs/terminus';
+import { S3Client, HeadBucketCommand } from '@aws-sdk/client-s3';
 import { ConfigService } from '@nestjs/config';
-import { HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
 
 @Injectable()
 export class S3HealthIndicator {
-  private readonly s3Client: S3Client;
+  private readonly logger = new Logger(S3HealthIndicator.name);
   private readonly bucketName: string;
+  private readonly s3Client: S3Client;
 
   constructor(
-    private readonly healthIndicatorService: HealthIndicatorService,
     private readonly configService: ConfigService,
+    private readonly healthIndicatorService: HealthIndicatorService,
   ) {
     this.bucketName = this.configService.get<string>(
       'S3_BUCKET_NAME',
       'recipe-media',
     );
+
     this.s3Client = new S3Client({
       endpoint: this.configService.get<string>(
         'S3_ENDPOINT',
@@ -36,11 +38,12 @@ export class S3HealthIndicator {
         ),
       },
       forcePathStyle: true,
+      tls: this.configService.get<string>('S3_USE_SSL') === 'true',
     });
   }
 
-  async isHealthy(key: string): Promise<HealthIndicatorResult> {
-    const indicator = this.healthIndicatorService.check(key);
+  async isHealthy(): Promise<HealthIndicatorResult> {
+    const indicator = this.healthIndicatorService.check('s3');
 
     try {
       await this.s3Client.send(
@@ -48,7 +51,8 @@ export class S3HealthIndicator {
       );
       return indicator.up();
     } catch (error) {
-      throw indicator.down({ message: (error as Error).message });
+      this.logger.error('S3 health check failed', error);
+      return indicator.down({ message: 'S3 unavailable' });
     }
   }
 }
