@@ -8,7 +8,7 @@ import { envValidationSchema } from './config/env.validation';
 import { RedisModule } from './redis/redis.module';
 import { AuthModule } from './auth/auth.module';
 import { CaslModule } from './casl/casl.module';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_FILTER } from '@nestjs/core';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { MailModule } from './mail/mail.module';
 import { RecipesModule } from './recipes/recipes.module';
@@ -23,6 +23,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { HealthModule } from './health/health.module';
 import { UsersModule } from './users/users.module';
 import { MediaModule } from './media/media.module';
+import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
 
 @Module({
   imports: [
@@ -78,6 +79,7 @@ import { MediaModule } from './media/media.module';
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
     },
+    { provide: APP_FILTER, useClass: PrismaExceptionFilter },
   ],
 })
 export class AppModule {}
