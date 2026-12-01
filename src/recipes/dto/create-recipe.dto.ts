@@ -83,16 +83,33 @@ export const CreateRecipeSchema = z.object({
   ingredients: z
     .array(RecipeIngredientInputSchema)
     .min(1, { message: 'Рецепт должен содержать хотя бы один ингредиент' })
-    .max(100, { message: 'Максимум 100 ингредиентов' }),
+    .max(100, { message: 'Максимум 100 ингредиентов' })
+    .refine(
+      (items) => {
+        const orders = items.map((i) => i.order);
+        return new Set(orders).size === orders.length;
+      },
+      { message: 'Порядок ингредиентов должен быть уникальным' },
+    ),
   steps: z
     .array(RecipeStepInputSchema)
     .min(1, {
       message: 'Рецепт должен содержать хотя бы один шаг приготовления',
     })
-    .max(50, { message: 'Максимум 50 шагов' }),
+    .max(50, { message: 'Максимум 50 шагов' })
+    .refine(
+      (items) => {
+        const numbers = items.map((s) => s.stepNumber);
+        return new Set(numbers).size === numbers.length;
+      },
+      { message: 'Номера шагов должны быть уникальными' },
+    ),
   categoryIds: z
     .array(z.uuid({ message: 'ID категории должен быть корректным UUID' }))
     .max(10, { message: 'Максимум 10 категорий' })
+    .refine((ids) => new Set(ids).size === ids.length, {
+      message: 'ID категорий не должны повторяться',
+    })
     .optional()
     .default([]),
   tags: z
@@ -105,6 +122,9 @@ export const CreateRecipeSchema = z.object({
         .max(30, { message: 'Тег не должен превышать 30 символов' }),
     )
     .max(15, { message: 'Максимум 15 тегов' })
+    .refine((tags) => new Set(tags).size === tags.length, {
+      message: 'Теги не должны повторяться',
+    })
     .optional()
     .default([]),
 });

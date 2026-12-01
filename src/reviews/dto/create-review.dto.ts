@@ -28,6 +28,13 @@ export const CreateReviewSchema = z.object({
   images: z
     .array(ReviewImageInputSchema)
     .max(5, { message: 'Максимум 5 фото' })
+    .refine(
+      (items) => {
+        const orders = items.map((i) => i.order);
+        return new Set(orders).size === orders.length;
+      },
+      { message: 'Порядок фото должен быть уникальным' },
+    )
     .optional(),
 });
 

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -44,17 +45,15 @@ export class RecipesService {
   ): Promise<string[]> {
     if (!tagNames || tagNames.length === 0) return [];
 
-    const uniqueNames = Array.from(
-      new Set(tagNames.map((t) => t.trim().toLowerCase())),
-    ).filter(Boolean);
+    // REC-05: дедупликация по slug, не по имени
+    const uniqueSlugs = [...new Set(tagNames.map((name) => slugify(name)))];
 
     const tagIds: string[] = [];
-    for (const name of uniqueNames) {
-      const slug = slugify(name);
+    for (const slug of uniqueSlugs) {
       const tag = await tx.tag.upsert({
         where: { slug },
+        create: { name: tagNames.find((n) => slugify(n) === slug)!, slug },
         update: {},
-        create: { name, slug },
       });
       tagIds.push(tag.id);
     }
@@ -71,6 +70,22 @@ export class RecipesService {
     }
 
     const slug = await this.generateUniqueSlug(dto.title);
+
+    // REC-06: проверяем существование категорий
+    if (dto.categoryIds && dto.categoryIds.length > 0) {
+      const existingCategories = await this.prisma.category.findMany({
+        where: { id: { in: dto.categoryIds } },
+        select: { id: true },
+      });
+
+      if (existingCategories.length !== dto.categoryIds.length) {
+        const existingIds = new Set(existingCategories.map((c) => c.id));
+        const missing = dto.categoryIds.filter((id) => !existingIds.has(id));
+        throw new BadRequestException(
+          `Категории не найдены: ${missing.join(', ')}`,
+        );
+      }
+    }
 
     return this.prisma.$transaction(async (tx) => {
       const tagIds = await this.resolveTagIds(tx, dto.tags);
@@ -295,6 +310,22 @@ export class RecipesService {
     let slug = recipe.slug;
     if (dto.title && dto.title !== recipe.title) {
       slug = await this.generateUniqueSlug(dto.title);
+    }
+
+    // REC-06: проверяем существование категорий
+    if (dto.categoryIds && dto.categoryIds.length > 0) {
+      const existingCategories = await this.prisma.category.findMany({
+        where: { id: { in: dto.categoryIds } },
+        select: { id: true },
+      });
+
+      if (existingCategories.length !== dto.categoryIds.length) {
+        const existingIds = new Set(existingCategories.map((c) => c.id));
+        const missing = dto.categoryIds.filter((id) => !existingIds.has(id));
+        throw new BadRequestException(
+          `Категории не найдены: ${missing.join(', ')}`,
+        );
+      }
     }
 
     return this.prisma.$transaction(async (tx) => {

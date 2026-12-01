@@ -40,9 +40,10 @@ describe('Prisma errors -> HTTP', () => {
     expect(res.body.message).toBeDefined();
   });
 
-  it('P2003: рецепт с несуществующей категорией -> 400', async () => {
+  it('REC-06: рецепт с несуществующей категорией -> 400 с описанием', async () => {
     const chef = await createUser(app, { role: Role.CHEF });
     const token = (await loginAs(app, chef.email)).accessToken;
+    const missingId = randomUUID();
 
     const res = await request(app.getHttpServer())
       .post('/recipes')
@@ -50,13 +51,14 @@ describe('Prisma errors -> HTTP', () => {
       .send({
         title: 'Тестовый рецепт',
         cookTime: 10,
-        categoryIds: [randomUUID()],
+        categoryIds: [missingId],
         ingredients: [{ name: 'Соль', amount: 1, unit: 'щепотка' }],
         steps: [{ stepNumber: 1, instruction: 'Посолить по вкусу' }],
       })
       .expect(400);
 
-    expect(res.body.code).toBe('P2003');
+    expect(res.body.message).toContain(missingId);
+    expect(res.body.code).toBeUndefined();
   });
 
   it('существующие HttpException не перехвачены фильтром', async () => {
