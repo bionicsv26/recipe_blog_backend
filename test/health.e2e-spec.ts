@@ -2,15 +2,18 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { createTestApp } from './utils/test-app';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { Logger } from '@nestjs/common';
 
 describe('Health endpoints', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
     app = await createTestApp();
   });
   afterAll(async () => {
     await app.close();
+    jest.restoreAllMocks();
   });
 
   it('GET /health → 200 и все индикаторы up', async () => {
