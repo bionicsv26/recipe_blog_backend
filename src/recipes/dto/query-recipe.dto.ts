@@ -1,5 +1,10 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import {
+  pageField,
+  limitField,
+  textField,
+} from '../../common/dto/query.schema';
 
 export const RecipeSortBy = {
   CREATED_AT: 'createdAt',
@@ -16,45 +21,33 @@ const emptyToUndefined = (val: unknown) => {
   return val;
 };
 
-export const QueryRecipeSchema = z
-  .object({
-    page: z.preprocess(
-      emptyToUndefined,
-      z.coerce.number().int().positive().default(1),
-    ),
-    limit: z.preprocess(
-      emptyToUndefined,
-      z.coerce.number().int().positive().max(50).default(10),
-    ),
+export const QueryRecipeSchema = z.object({
+  page: pageField,
+  limit: limitField(50, 10),
 
-    search: z.preprocess(emptyToUndefined, z.string().trim().optional()),
-    difficulty: z.preprocess(
-      emptyToUndefined,
-      z.enum(['EASY', 'MEDIUM', 'HARD']).optional(),
-    ),
-    authorId: z.preprocess(
-      emptyToUndefined,
-      z.uuid({ message: 'Invalid author UUID' }).optional(),
-    ),
-    ingredient: z.preprocess(emptyToUndefined, z.string().trim().optional()),
-    categorySlug: z.preprocess(emptyToUndefined, z.string().trim().optional()),
-    tagSlug: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  search: textField(100),
+  difficulty: z.preprocess(
+    emptyToUndefined,
+    z.enum(['EASY', 'MEDIUM', 'HARD']).optional(),
+  ),
+  authorId: z.preprocess(
+    emptyToUndefined,
+    z.uuid({ message: 'Invalid author UUID' }).optional(),
+  ),
+  ingredient: textField(100),
+  categorySlug: textField(100),
+  tagSlug: textField(100),
 
-    sortBy: z.preprocess(
-      emptyToUndefined,
-      z
-        .enum(Object.values(RecipeSortBy) as [string, ...string[]])
-        .default(RecipeSortBy.CREATED_AT),
-    ),
-
-    sortOrder: z.preprocess(
-      emptyToUndefined,
-      z.enum(['asc', 'desc']).default('desc'),
-    ),
-  })
-  .transform((data) => ({
-    ...data,
-    sortOrder: data.sortOrder || 'desc',
-  }));
+  sortBy: z.preprocess(
+    emptyToUndefined,
+    z
+      .enum(Object.values(RecipeSortBy) as [string, ...string[]])
+      .default(RecipeSortBy.CREATED_AT),
+  ),
+  sortOrder: z.preprocess(
+    emptyToUndefined,
+    z.enum(['asc', 'desc']).default('desc'),
+  ),
+});
 
 export class QueryRecipeDto extends createZodDto(QueryRecipeSchema) {}
