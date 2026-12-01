@@ -13,6 +13,7 @@ import { CurrentUserData } from '../common/decorators/current-user.decorator';
 import { slugify } from '../common/utils/slugify.util';
 import { Prisma } from '@prisma/client';
 import { subject } from '@casl/ability';
+import { escapeLike } from '../common/dto/query.schema';
 
 @Injectable()
 export class RecipesService {
@@ -184,19 +185,23 @@ export class RecipesService {
     } = query;
     const skip = (page - 1) * limit;
 
+    const term = search ? escapeLike(search) : undefined;
+
     const where: Prisma.RecipeWhereInput = {
       isPublished: true,
       ...(difficulty && { difficulty }),
       ...(authorId && { authorId }),
       ...(search && {
         OR: [
-          { title: { contains: search, mode: 'insensitive' } },
-          { description: { contains: search, mode: 'insensitive' } },
+          { title: { contains: term, mode: 'insensitive' } },
+          { description: { contains: term, mode: 'insensitive' } },
         ],
       }),
       ...(ingredient && {
         ingredients: {
-          some: { name: { contains: ingredient, mode: 'insensitive' } },
+          some: {
+            name: { contains: escapeLike(ingredient), mode: 'insensitive' },
+          },
         },
       }),
       ...(categorySlug && {

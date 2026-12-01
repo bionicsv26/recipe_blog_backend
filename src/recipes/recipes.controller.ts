@@ -39,6 +39,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PoliciesGuard } from '../casl/guards/policies.guard';
 import { CheckPolicies } from '../casl/decorators/check-policies.decorator';
 import { Action, AppAbility } from '../casl/casl-ability.factory';
+import { SimilarRecipesQueryDto } from './dto/similar-recipes-query.dto';
 
 @ApiTags('Recipes')
 @Controller('recipes')
@@ -95,12 +96,9 @@ export class RecipesController {
   @ApiNotFoundResponse({ description: 'Исходный рецепт не найден' })
   async findSimilar(
     @Param('id', ParseUUIDPipe) id: string,
-    @Query('limit') limit?: number,
+    @Query() query: SimilarRecipesQueryDto,
   ) {
-    return this.recipesService.findSimilar(
-      id,
-      limit ? Math.min(Number(limit), 10) : 4,
-    );
+    return this.recipesService.findSimilar(id, query.limit);
   }
 
   /**

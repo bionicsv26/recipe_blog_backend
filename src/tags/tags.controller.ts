@@ -37,6 +37,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PoliciesGuard } from '../casl/guards/policies.guard';
 import { CheckPolicies } from '../casl/decorators/check-policies.decorator';
 import { Action, type AppAbility } from '../casl/casl-ability.factory';
+import { LimitQueryDto } from '../common/dto/limit-query.dto';
 
 @ApiTags('Tags')
 @Controller('tags')
@@ -57,8 +58,8 @@ export class TagsController {
   @Get('popular')
   @ApiOperation({ summary: 'Получение списка наиболее популярных тегов' })
   @ApiOkResponse({ description: 'Список популярных тегов' })
-  async findPopular(@Query('limit') limit?: number) {
-    return this.tagsService.findPopular(limit ? Number(limit) : 10);
+  async findPopular(@Query() query: LimitQueryDto) {
+    return this.tagsService.findPopular(query.limit);
   }
 
   @ApiBearerAuth('JWT-auth')
