@@ -11,8 +11,8 @@ export const UpdateProfileSchema = z.object({
         'Username can only contain letters, numbers, underscores and hyphens',
     })
     .optional(),
-  firstName: z.string().max(50).optional(),
-  lastName: z.string().max(50).optional(),
+  firstName: z.string().trim().max(50).optional(),
+  lastName: z.string().trim().max(50).optional(),
   bio: z
     .string()
     .max(300, { message: 'Bio cannot exceed 300 characters' })

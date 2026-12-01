@@ -1,19 +1,17 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { PasswordSchema, EmailSchema } from './password.schema';
 
 export const ForgotPasswordSchema = z.object({
-  email: z.email({ message: 'Invalid email address' }),
+  email: EmailSchema,
 });
 
 export const ResetPasswordSchema = z.object({
-  token: z.string().min(1, { message: 'Reset token is required' }),
-  newPassword: z
-    .string()
-    .min(8, { message: 'Password must be at least 8 characters long' })
-    .regex(/[A-Z]/, {
-      message: 'Password must contain at least one uppercase letter',
-    })
-    .regex(/[0-9]/, { message: 'Password must contain at least one number' }),
+  // AUTH-35: токен — 64 hex-символа (randomBytes(32).toString('hex')).
+  token: z.string().regex(/^[a-f0-9]{64}$/, {
+    message: 'Некорректный формат токена сброса',
+  }),
+  newPassword: PasswordSchema,
 });
 
 export class ForgotPasswordDto extends createZodDto(ForgotPasswordSchema) {}
