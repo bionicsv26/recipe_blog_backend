@@ -10,21 +10,23 @@ export const RecipeIngredientInputSchema = z.object({
   amount: z
     .number({ message: 'Количество должно быть положительным числом' })
     .positive({ message: 'Количество должно быть больше 0' })
-    .max(999999.99, { message: 'Слишком большое число' }),
+    .max(999999.99, { message: 'Слишком большое число' })
+    .multipleOf(0.01, { message: 'Максимум 2 знака после запятой' }),
   unit: z
     .string()
     .trim()
     .min(1, { message: 'Укажите единицу измерения (г, мл, шт и т.д.)' })
     .max(20),
   note: z.string().trim().max(100).optional(),
-  order: z.number().int().nonnegative().default(0),
+  order: z.number().int().nonnegative().max(1000).default(0),
 });
 
 export const RecipeStepInputSchema = z.object({
   stepNumber: z
     .number({ message: 'Номер шага должен быть числом' })
     .int({ message: 'Номер шага должен быть целым числом' })
-    .positive({ message: 'Номер шага должен быть >= 1' }),
+    .positive({ message: 'Номер шага должен быть >= 1' })
+    .max(100, { message: 'Максимум 100 шагов' }),
   instruction: z
     .string()
     .trim()
@@ -58,16 +60,19 @@ export const CreateRecipeSchema = z.object({
     .number()
     .int()
     .nonnegative({ message: 'Время подготовки не может быть отрицательным' })
+    .max(10080, { message: 'Максимум 7 дней (10080 минут)' })
     .optional()
     .nullable(),
   cookTime: z
     .number({ message: 'Время приготовления обязательно и должно быть числом' })
     .int()
-    .positive({ message: 'Время приготовления должно быть больше 0' }),
+    .positive({ message: 'Время приготовления должно быть больше 0' })
+    .max(10080, { message: 'Максимум 7 дней (10080 минут)' }),
   servings: z
     .number()
     .int()
     .positive({ message: 'Количество порций должно быть не менее 1' })
+    .max(1000, { message: 'Максимум 1000 порций' })
     .default(1),
   difficulty: z
     .enum(['EASY', 'MEDIUM', 'HARD'] as const, {
@@ -77,12 +82,17 @@ export const CreateRecipeSchema = z.object({
   isPublished: z.boolean().default(false),
   ingredients: z
     .array(RecipeIngredientInputSchema)
-    .min(1, { message: 'Рецепт должен содержать хотя бы один ингредиент' }),
-  steps: z.array(RecipeStepInputSchema).min(1, {
-    message: 'Рецепт должен содержать хотя бы один шаг приготовления',
-  }),
+    .min(1, { message: 'Рецепт должен содержать хотя бы один ингредиент' })
+    .max(100, { message: 'Максимум 100 ингредиентов' }),
+  steps: z
+    .array(RecipeStepInputSchema)
+    .min(1, {
+      message: 'Рецепт должен содержать хотя бы один шаг приготовления',
+    })
+    .max(50, { message: 'Максимум 50 шагов' }),
   categoryIds: z
     .array(z.uuid({ message: 'ID категории должен быть корректным UUID' }))
+    .max(10, { message: 'Максимум 10 категорий' })
     .optional()
     .default([]),
   tags: z
@@ -94,6 +104,7 @@ export const CreateRecipeSchema = z.object({
         .min(2, { message: 'Тег должен содержать минимум 2 символа' })
         .max(30, { message: 'Тег не должен превышать 30 символов' }),
     )
+    .max(15, { message: 'Максимум 15 тегов' })
     .optional()
     .default([]),
 });

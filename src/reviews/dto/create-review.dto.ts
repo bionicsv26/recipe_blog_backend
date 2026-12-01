@@ -3,7 +3,12 @@ import { z } from 'zod';
 
 export const ReviewImageInputSchema = z.object({
   url: z.url({ message: 'Некорректный URL изображения' }),
-  order: z.number().int().nonnegative().default(0),
+  order: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(10, { message: 'Максимальный порядок фото 10' })
+    .default(0),
 });
 
 export const CreateReviewSchema = z.object({

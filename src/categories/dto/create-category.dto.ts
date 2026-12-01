@@ -12,7 +12,12 @@ export const CreateCategorySchema = z.object({
     .url({ message: 'Некорректный URL изображения' })
     .optional()
     .nullable(),
-  order: z.number().int().default(0),
+  order: z
+    .number()
+    .int()
+    .min(0, { message: 'Порядок не может быть отрицательным' })
+    .max(10000, { message: 'Максимальный порядок 10000' })
+    .default(0),
 });
 
 export const UpdateCategorySchema = CreateCategorySchema.partial();
