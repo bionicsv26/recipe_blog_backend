@@ -20,7 +20,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import type { Response } from 'express';
+import type { CookieOptions, Response } from 'express';
 import { AuthService } from './auth.service';
 import { JwtRefreshGuard } from './guards/jwt-refresh.guard';
 import { ChangePasswordDto, LoginDto, RegisterDto } from './dto/auth.dto';
@@ -103,7 +103,7 @@ export class AuthController {
   })
   async logout(@Req() req: any, @Res({ passthrough: true }) res: Response) {
     await this.authService.logout(req.user.id, req.user.jti);
-    res.clearCookie('refreshToken');
+    this.clearRefreshTokenCookie(res);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -119,7 +119,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     await this.authService.logoutAll(userId);
-    res.clearCookie('refreshToken');
+    this.clearRefreshTokenCookie(res);
   }
 
   @Public()
@@ -173,13 +173,27 @@ export class AuthController {
     return { message: 'Пароль успешно изменен' };
   }
 
-  private setRefreshTokenCookie(res: Response, token: string) {
-    res.cookie('refreshToken', token, {
+  private refreshTokenCookieOptions(maxAge?: number): CookieOptions {
+    return {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       path: '/auth',
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 дней
-    });
+      // maxAge только при установке: при очистке он обновил бы cookie,
+      // а не удалил её.
+      ...(maxAge !== undefined && { maxAge }),
+    };
+  }
+
+  private setRefreshTokenCookie(res: Response, token: string) {
+    res.cookie(
+      'refreshToken',
+      token,
+      this.refreshTokenCookieOptions(7 * 24 * 60 * 60 * 1000),
+    );
+  }
+
+  private clearRefreshTokenCookie(res: Response) {
+    res.clearCookie('refreshToken', this.refreshTokenCookieOptions());
   }
 }
