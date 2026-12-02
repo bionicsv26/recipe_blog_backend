@@ -95,7 +95,7 @@ export class RecipesController {
   })
   @ApiNotFoundResponse({ description: 'Исходный рецепт не найден' })
   async findSimilar(
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
     @Query() query: SimilarRecipesQueryDto,
   ) {
     return this.recipesService.findSimilar(id, query.limit);
@@ -168,7 +168,7 @@ export class RecipesController {
   })
   @ApiNotFoundResponse({ description: 'Рецепт не найден' })
   async update(
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateRecipeDto,
     @CurrentUser() user: CurrentUserData,
   ) {
@@ -189,7 +189,10 @@ export class RecipesController {
     description: 'Удаление разрешено только автору или администратору',
   })
   @ApiNotFoundResponse({ description: 'Рецепт не найден' })
-  async remove(@Param('id') id: string, @CurrentUser() user: CurrentUserData) {
+  async remove(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: CurrentUserData,
+  ) {
     return this.recipesService.remove(id, user);
   }
 }

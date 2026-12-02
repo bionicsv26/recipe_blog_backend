@@ -1,7 +1,11 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import {
+  hasAtLeastOneField,
+  AT_LEAST_ONE_FIELD_MESSAGE,
+} from '../../common/dto/patch.schema';
 
-export const CreateCategorySchema = z.object({
+const CategoryFields = z.object({
   name: z
     .string()
     .trim()
@@ -16,11 +20,17 @@ export const CreateCategorySchema = z.object({
     .number()
     .int()
     .min(0, { message: 'Порядок не может быть отрицательным' })
-    .max(10000, { message: 'Максимальный порядок 10000' })
-    .default(0),
+    .max(10000, { message: 'Максимальный порядок 10000' }),
 });
 
-export const UpdateCategorySchema = CreateCategorySchema.partial();
+export const CreateCategorySchema = CategoryFields.extend({
+  order: CategoryFields.shape.order.default(0),
+});
+
+export const UpdateCategorySchema = CategoryFields.partial().refine(
+  hasAtLeastOneField,
+  { message: AT_LEAST_ONE_FIELD_MESSAGE },
+);
 
 export class CreateCategoryDto extends createZodDto(CreateCategorySchema) {}
 export class UpdateCategoryDto extends createZodDto(UpdateCategorySchema) {}

@@ -40,7 +40,14 @@ export const RecipeStepInputSchema = z.object({
     .nullable(),
 });
 
-export const CreateRecipeSchema = z.object({
+/**
+ * REC-34: базовые поля БЕЗ дефолтов.
+ * В Zod 4 `.partial()` не снимает `.default()` — поле уже принимает undefined,
+ * поэтому `.optional()` его не оборачивает и дефолт продолжает применяться.
+ * Из-за этого любой PATCH сбрасывал isPublished/servings/difficulty/связи.
+ * Дефолты навешиваются только в CreateRecipeSchema.
+ */
+export const RecipeFields = z.object({
   title: z
     .string()
     .trim()
@@ -72,14 +79,11 @@ export const CreateRecipeSchema = z.object({
     .number()
     .int()
     .positive({ message: 'Количество порций должно быть не менее 1' })
-    .max(1000, { message: 'Максимум 1000 порций' })
-    .default(1),
-  difficulty: z
-    .enum(['EASY', 'MEDIUM', 'HARD'] as const, {
-      message: 'Сложность должна быть: EASY, MEDIUM или HARD',
-    })
-    .default('MEDIUM'),
-  isPublished: z.boolean().default(false),
+    .max(1000, { message: 'Максимум 1000 порций' }),
+  difficulty: z.enum(['EASY', 'MEDIUM', 'HARD'] as const, {
+    message: 'Сложность должна быть: EASY, MEDIUM или HARD',
+  }),
+  isPublished: z.boolean(),
   ingredients: z
     .array(RecipeIngredientInputSchema)
     .min(1, { message: 'Рецепт должен содержать хотя бы один ингредиент' })
@@ -109,9 +113,7 @@ export const CreateRecipeSchema = z.object({
     .max(10, { message: 'Максимум 10 категорий' })
     .refine((ids) => new Set(ids).size === ids.length, {
       message: 'ID категорий не должны повторяться',
-    })
-    .optional()
-    .default([]),
+    }),
   tags: z
     .array(
       z
@@ -124,9 +126,15 @@ export const CreateRecipeSchema = z.object({
     .max(15, { message: 'Максимум 15 тегов' })
     .refine((tags) => new Set(tags).size === tags.length, {
       message: 'Теги не должны повторяться',
-    })
-    .optional()
-    .default([]),
+    }),
+});
+
+export const CreateRecipeSchema = RecipeFields.extend({
+  servings: RecipeFields.shape.servings.default(1),
+  difficulty: RecipeFields.shape.difficulty.default('MEDIUM'),
+  isPublished: RecipeFields.shape.isPublished.default(false),
+  categoryIds: RecipeFields.shape.categoryIds.default([]),
+  tags: RecipeFields.shape.tags.default([]),
 });
 
 export class CreateRecipeDto extends createZodDto(CreateRecipeSchema) {}
