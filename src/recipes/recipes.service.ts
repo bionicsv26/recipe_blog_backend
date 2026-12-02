@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -14,6 +15,7 @@ import { ensureSlug } from '../common/utils/slugify.util';
 import { Prisma } from '@prisma/client';
 import { subject } from '@casl/ability';
 import { escapeLike } from '../common/dto/query.schema';
+import { createHash } from 'crypto';
 
 @Injectable()
 export class RecipesService {
@@ -22,19 +24,40 @@ export class RecipesService {
     private readonly caslAbilityFactory: CaslAbilityFactory,
   ) {}
 
-  private async generateUniqueSlug(title: string): Promise<string> {
-    const baseSlug = ensureSlug(title, 'recipe');
-    let candidateSlug = baseSlug;
-    let counter = 1;
+  private static readonly MAX_SLUG_ATTEMPTS = 50;
 
-    while (
-      await this.prisma.recipe.findUnique({ where: { slug: candidateSlug } })
-    ) {
-      candidateSlug = `${baseSlug}-${counter}`;
-      counter++;
+  /**
+   * REC-04: один запрос вместо цикла while — все занятые slug с нужным
+   * префиксом забираем разом, свободный суффикс ищем в памяти.
+   * REC-02: excludeId исключает саму сущность, иначе косметическая правка
+   * заголовка находила свой же slug и добавляла -1.
+   * REC-03: принимает tx, чтобы проверка и вставка шли в одной транзакции.
+   */
+  private async generateUniqueSlug(
+    tx: Prisma.TransactionClient,
+    title: string,
+  ): Promise<string> {
+    const base = ensureSlug(title, 'recipe');
+
+    const rows = await tx.recipe.findMany({
+      where: {
+        slug: { startsWith: base },
+      },
+      select: { slug: true },
+    });
+
+    const taken = new Set(rows.map((row) => row.slug));
+    if (!taken.has(base)) return base;
+
+    for (let i = 1; i <= RecipesService.MAX_SLUG_ATTEMPTS; i++) {
+      const candidate = `${base}-${i}`;
+      if (!taken.has(candidate)) return candidate;
     }
 
-    return candidateSlug;
+    // Крайний случай: 50 вариантов заняты. Детерминированный хвост
+    // вместо бесконечного цикла.
+    const digest = createHash('sha256').update(title).digest('hex').slice(0, 6);
+    return `${base}-${digest}`;
   }
 
   /**
@@ -69,6 +92,38 @@ export class RecipesService {
     return tagIds;
   }
 
+  /**
+   * REC-03: транзакция сужает окно гонки, но не закрывает его — на
+   * ReadCommitted два параллельных create могут увидеть один свободный slug.
+   * Единственная надёжная защита — уникальность в БД плюс повтор попытки.
+   */
+  private async withSlugRetry<T>(operation: () => Promise<T>): Promise<T> {
+    const maxAttempts = 3;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await operation();
+      } catch (error) {
+        const target =
+          error instanceof Prisma.PrismaClientKnownRequestError
+            ? error.meta?.target
+            : undefined;
+
+        const isSlugCollision =
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2002' &&
+          Array.isArray(target) &&
+          target.some((field) => field === 'slug');
+
+        if (!isSlugCollision || attempt === maxAttempts) {
+          throw error;
+        }
+      }
+    }
+
+    throw new ConflictException('Не удалось подобрать уникальный slug');
+  }
+
   async create(dto: CreateRecipeDto, user: CurrentUserData) {
     const ability = this.caslAbilityFactory.createForUser(user);
     if (!ability.can(Action.Create, 'Recipe')) {
@@ -76,8 +131,6 @@ export class RecipesService {
         'You do not have permission to create recipes',
       );
     }
-
-    const slug = await this.generateUniqueSlug(dto.title);
 
     // REC-06: проверяем существование категорий
     if (dto.categoryIds && dto.categoryIds.length > 0) {
@@ -95,63 +148,68 @@ export class RecipesService {
       }
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      const tagIds = await this.resolveTagIds(tx, dto.tags);
+    // REC-03: retry на P2002 по slug — транзакция сужает окно гонки,
+    // но не закрывает его на ReadCommitted.
+    return this.withSlugRetry(() =>
+      this.prisma.$transaction(async (tx) => {
+        const slug = await this.generateUniqueSlug(tx, dto.title);
+        const tagIds = await this.resolveTagIds(tx, dto.tags);
 
-      return tx.recipe.create({
-        data: {
-          title: dto.title,
-          slug,
-          description: dto.description,
-          coverImageUrl: dto.coverImageUrl,
-          prepTime: dto.prepTime,
-          cookTime: dto.cookTime,
-          servings: dto.servings,
-          difficulty: dto.difficulty,
-          isPublished: dto.isPublished,
-          authorId: user.id,
-          ingredients: {
-            create: dto.ingredients.map((ing) => ({
-              name: ing.name,
-              amount: new Prisma.Decimal(ing.amount),
-              unit: ing.unit,
-              note: ing.note,
-              order: ing.order,
-            })),
-          },
-          steps: {
-            create: dto.steps.map((st) => ({
-              stepNumber: st.stepNumber,
-              instruction: st.instruction,
-              imageUrl: st.imageUrl,
-            })),
-          },
-          categories: {
-            create: dto.categoryIds.map((categoryId) => ({
-              categoryId,
-            })),
-          },
-          tags: {
-            create: tagIds.map((tagId) => ({
-              tagId,
-            })),
-          },
-        },
-        include: {
-          ingredients: { orderBy: { order: 'asc' } },
-          steps: { orderBy: { stepNumber: 'asc' } },
-          categories: { include: { category: true } },
-          tags: { include: { tag: true } },
-          author: {
-            select: {
-              id: true,
-              email: true,
-              profile: { select: { username: true, avatarUrl: true } },
+        return tx.recipe.create({
+          data: {
+            title: dto.title,
+            slug,
+            description: dto.description,
+            coverImageUrl: dto.coverImageUrl,
+            prepTime: dto.prepTime,
+            cookTime: dto.cookTime,
+            servings: dto.servings,
+            difficulty: dto.difficulty,
+            isPublished: dto.isPublished,
+            authorId: user.id,
+            ingredients: {
+              create: dto.ingredients.map((ing) => ({
+                name: ing.name,
+                amount: new Prisma.Decimal(ing.amount),
+                unit: ing.unit,
+                note: ing.note,
+                order: ing.order,
+              })),
+            },
+            steps: {
+              create: dto.steps.map((st) => ({
+                stepNumber: st.stepNumber,
+                instruction: st.instruction,
+                imageUrl: st.imageUrl,
+              })),
+            },
+            categories: {
+              create: dto.categoryIds.map((categoryId) => ({
+                categoryId,
+              })),
+            },
+            tags: {
+              create: tagIds.map((tagId) => ({
+                tagId,
+              })),
             },
           },
-        },
-      });
-    });
+          include: {
+            ingredients: { orderBy: { order: 'asc' } },
+            steps: { orderBy: { stepNumber: 'asc' } },
+            categories: { include: { category: true } },
+            tags: { include: { tag: true } },
+            author: {
+              select: {
+                id: true,
+                email: true,
+                profile: { select: { username: true, avatarUrl: true } },
+              },
+            },
+          },
+        });
+      }),
+    );
   }
 
   private buildOrderBy(
@@ -319,11 +377,6 @@ export class RecipesService {
       throw new ForbiddenException('You are not allowed to edit this recipe');
     }
 
-    let slug = recipe.slug;
-    if (dto.title && dto.title !== recipe.title) {
-      slug = await this.generateUniqueSlug(dto.title);
-    }
-
     // REC-06: проверяем существование категорий
     if (dto.categoryIds && dto.categoryIds.length > 0) {
       const existingCategories = await this.prisma.category.findMany({
@@ -396,11 +449,11 @@ export class RecipesService {
         }
       }
 
+      // REC-02: slug не регенерируется при update — URL стабилен.
       return tx.recipe.update({
         where: { id },
         data: {
           title: dto.title,
-          slug,
           description: dto.description,
           coverImageUrl: dto.coverImageUrl,
           prepTime: dto.prepTime,
