@@ -8,7 +8,7 @@ import {
   CreateCategoryDto,
   UpdateCategoryDto,
 } from './dto/create-category.dto';
-import { slugify } from '../common/utils/slugify.util';
+import { ensureSlug } from '../common/utils/slugify.util';
 
 @Injectable()
 export class CategoriesService {
@@ -51,7 +51,7 @@ export class CategoriesService {
   }
 
   async create(dto: CreateCategoryDto) {
-    const slug = slugify(dto.name);
+    const slug = ensureSlug(dto.name, 'category');
     const existing = await this.prisma.category.findFirst({
       where: { OR: [{ name: dto.name }, { slug }] },
     });
@@ -81,7 +81,7 @@ export class CategoriesService {
 
     let slug = category.slug;
     if (dto.name && dto.name !== category.name) {
-      slug = slugify(dto.name);
+      slug = ensureSlug(dto.name, 'category');
     }
 
     return this.prisma.category.update({

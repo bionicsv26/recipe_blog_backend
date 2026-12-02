@@ -10,7 +10,7 @@ import { CaslAbilityFactory, Action } from '../casl/casl-ability.factory';
 import { QueryTagsDto } from './dto/query-tags.dto';
 import { CreateTagDto } from './dto/create-tag.dto';
 import { UpdateTagDto } from './dto/update-tag.dto';
-import { slugify } from '../common/utils/slugify.util';
+import { ensureSlug } from '../common/utils/slugify.util';
 import type { CurrentUserData } from '../common/decorators/current-user.decorator';
 
 @Injectable()
@@ -55,7 +55,7 @@ export class TagsService {
       throw new ForbiddenException('Недостаточно прав для создания тегов');
     }
 
-    const slug = slugify(dto.name);
+    const slug = ensureSlug(dto.name, 'tag');
     const existing = await this.prisma.tag.findFirst({
       where: { OR: [{ name: dto.name }, { slug }] },
     });
@@ -87,7 +87,7 @@ export class TagsService {
 
     let slug = tag.slug;
     if (dto.name && dto.name !== tag.name) {
-      slug = slugify(dto.name);
+      slug = ensureSlug(dto.name, 'tag');
     }
 
     return this.prisma.tag.update({

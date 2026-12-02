@@ -10,7 +10,7 @@ import { CreateRecipeDto } from './dto/create-recipe.dto';
 import { UpdateRecipeDto } from './dto/update-recipe.dto';
 import { QueryRecipeDto, RecipeSortBy } from './dto/query-recipe.dto';
 import { CurrentUserData } from '../common/decorators/current-user.decorator';
-import { slugify } from '../common/utils/slugify.util';
+import { ensureSlug } from '../common/utils/slugify.util';
 import { Prisma } from '@prisma/client';
 import { subject } from '@casl/ability';
 import { escapeLike } from '../common/dto/query.schema';
@@ -23,7 +23,7 @@ export class RecipesService {
   ) {}
 
   private async generateUniqueSlug(title: string): Promise<string> {
-    const baseSlug = slugify(title);
+    const baseSlug = ensureSlug(title, 'recipe');
     let candidateSlug = baseSlug;
     let counter = 1;
 
@@ -46,14 +46,21 @@ export class RecipesService {
   ): Promise<string[]> {
     if (!tagNames || tagNames.length === 0) return [];
 
-    // REC-05: дедупликация по slug, не по имени
-    const uniqueSlugs = [...new Set(tagNames.map((name) => slugify(name)))];
+    // REC-05: дедупликация по slug, а не по имени.
+    // Slug считаем один раз — повторный вызов на том же имени не нужен.
+    const bySlug = new Map<string, string>();
+    for (const name of tagNames) {
+      const slug = ensureSlug(name, 'tag');
+      if (!bySlug.has(slug)) {
+        bySlug.set(slug, name);
+      }
+    }
 
     const tagIds: string[] = [];
-    for (const slug of uniqueSlugs) {
+    for (const [slug, name] of bySlug) {
       const tag = await tx.tag.upsert({
         where: { slug },
-        create: { name: tagNames.find((n) => slugify(n) === slug)!, slug },
+        create: { name, slug },
         update: {},
       });
       tagIds.push(tag.id);
