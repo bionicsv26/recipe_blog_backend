@@ -241,6 +241,11 @@ export class AuthService {
   /**
    * Меняет пароль по текущему паролю.
    *
+   * AUTH-02: после смены пароля все сессии пользователя отзываются —
+   * атакующий с украденным refresh-токеном теряет доступ.
+   * Без этого владелец мог бы сменить пароль, а сессия вора жила
+   * ещё неделю (до истечения TTL).
+   *
    * @throws UnauthorizedException если пользователь не найден
    * @throws BadRequestException если текущий пароль неверен
    */
@@ -267,6 +272,9 @@ export class AuthService {
       where: { id: userId },
       data: { passwordHash: newPasswordHash },
     });
+
+    // AUTH-02: отзыв всех сессий
+    await this.redisService.invalidateAllUserSessions(userId);
   }
 
   /**
