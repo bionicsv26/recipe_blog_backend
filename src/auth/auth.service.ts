@@ -2,7 +2,6 @@ import {
   Injectable,
   ConflictException,
   UnauthorizedException,
-  ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -31,6 +30,11 @@ export class AuthService {
     private readonly mailService: MailService,
   ) {}
 
+  /**
+   * Регистрирует пользователя, создаёт профиль и открывает первую сессию.
+   *
+   * @throws ConflictException если email или username уже заняты
+   */
   async register(dto: RegisterDto): Promise<AuthTokens> {
     const existingUser = await this.prisma.user.findUnique({
       where: { email: dto.email },
@@ -71,6 +75,14 @@ export class AuthService {
     return this.generateAndSaveTokens(user.id, user.email, user.role);
   }
 
+  /**
+   * Проверяет учётные данные и открывает сессию.
+   *
+   * Ответ намеренно одинаков для «нет пользователя», «неактивен» и
+   * «неверный пароль» — чтобы не раскрывать существование аккаунта.
+   *
+   * @throws UnauthorizedException при любых неверных данных
+   */
   async login(dto: LoginDto): Promise<AuthTokens> {
     const user = await this.prisma.user.findUnique({
       where: { email: dto.email },
@@ -91,15 +103,21 @@ export class AuthService {
     return this.generateAndSaveTokens(user.id, user.email, user.role);
   }
 
+  /**
+   * Обновляет пару токенов с ротацией refresh-токена.
+   *
+   * Порядок операций важен:
+   * 1. Пользователь проверяется первым — при отказе старый токен остаётся
+   *    нетронутым, и транзиентная ошибка БД не разлогинивает человека.
+   * 2. Новые токены подписываются до ротации: если ротация не пройдёт,
+   *    они отбрасываются, а состояние в Redis не меняется.
+   * 3. Ротация выполняется одним атомарным скриптом (AUTH-03), поэтому
+   *    повторное использование токена обнаруживается, а не создаёт вторую сессию.
+   *
+   * @throws UnauthorizedException если пользователь неактивен либо токен
+   *         невалиден, истёк или уже был использован
+   */
   async refreshTokens(userId: string, jti: string): Promise<AuthTokens> {
-    const isValid = await this.redisService.isRefreshTokenValid(userId, jti);
-    if (!isValid) {
-      throw new ForbiddenException('Invalid or expired refresh token');
-    }
-
-    // Инвалидируем старый токен (Token Rotation)
-    await this.redisService.invalidateRefreshToken(userId, jti);
-
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
     });
@@ -108,17 +126,50 @@ export class AuthService {
       throw new UnauthorizedException('User no longer exists or is inactive');
     }
 
-    return this.generateAndSaveTokens(user.id, user.email, user.role);
+    const newTokenId = crypto.randomUUID();
+    const tokens = await this.signTokens(
+      user.id,
+      user.email,
+      user.role,
+      newTokenId,
+    );
+
+    const rotated = await this.redisService.rotateRefreshToken(
+      userId,
+      jti,
+      newTokenId,
+      this.refreshTtlSeconds(),
+    );
+
+    // AUTH-36: 401, не 403 — аутентификации нет, а не «нет прав».
+    if (!rotated) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+    return tokens;
   }
 
+  /**
+   * Завершает одну сессию. userId и jti берутся из JWT, поэтому
+   * завершить чужую сессию невозможно.
+   */
   async logout(userId: string, jti: string): Promise<void> {
     await this.redisService.invalidateRefreshToken(userId, jti);
   }
 
+  /**
+   * Завершает все сессии пользователя на всех устройствах.
+   */
   async logoutAll(userId: string): Promise<void> {
     await this.redisService.invalidateAllUserSessions(userId);
   }
 
+  /**
+   * Отправляет письмо со ссылкой сброса пароля.
+   *
+   * Ответ одинаков независимо от того, существует ли email — чтобы
+   * эндпоинт нельзя было использовать для перебора адресов.
+   */
   async forgotPassword(dto: ForgotPasswordDto): Promise<{ message: string }> {
     const user = await this.prisma.user.findUnique({
       where: { email: dto.email },
@@ -150,6 +201,14 @@ export class AuthService {
     };
   }
 
+  /**
+   * Устанавливает новый пароль по токену сброса.
+   *
+   * Токен одноразовый: удаляется после применения. Все активные сессии
+   * завершаются — украденная сессия не переживает сброс пароля.
+   *
+   * @throws BadRequestException если токен невалиден или истёк
+   */
   async resetPassword(dto: ResetPasswordDto): Promise<{ message: string }> {
     const userId = await this.redisService.getUserIdByPasswordResetToken(
       dto.token,
@@ -179,6 +238,12 @@ export class AuthService {
     };
   }
 
+  /**
+   * Меняет пароль по текущему паролю.
+   *
+   * @throws UnauthorizedException если пользователь не найден
+   * @throws BadRequestException если текущий пароль неверен
+   */
   async changePassword(userId: string, dto: ChangePasswordDto): Promise<void> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -204,42 +269,71 @@ export class AuthService {
     });
   }
 
+  /**
+   * Время жизни refresh-токена в секундах (по умолчанию 7 дней).
+   * Единый источник для подписи JWT и TTL в Redis — раньше они
+   * читались независимо и могли разойтись.
+   */
+  private refreshTtlSeconds(): number {
+    return Number(
+      this.configService.get<number>('JWT_REFRESH_EXPIRATION', 604800),
+    );
+  }
+
+  /**
+   * Только подписывает пару токенов, без записи в Redis.
+   *
+   * Выделено из generateAndSaveTokens, чтобы refreshTokens мог подписать
+   * новые токены до атомарной ротации: при отказе ротации подписи
+   * отбрасываются, а состояние хранилища остаётся прежним.
+   *
+   * @param tokenId jti для refresh-токена
+   */
+  private async signTokens(
+    userId: string,
+    email: string,
+    role: Role,
+    tokenId: string,
+  ): Promise<AuthTokens> {
+    const payload: JwtPayload = { sub: userId, email, role };
+    const refreshPayload: JwtRefreshPayload = { ...payload, jti: tokenId };
+
+    const accessExpiration = Number(
+      this.configService.get<number>('JWT_ACCESS_EXPIRATION', 900),
+    );
+
+    const [accessToken, refreshToken] = await Promise.all([
+      this.jwtService.signAsync(payload, {
+        secret: this.configService.get<string>('JWT_ACCESS_SECRET'),
+        expiresIn: accessExpiration,
+      }),
+      this.jwtService.signAsync(refreshPayload, {
+        secret: this.configService.get<string>('JWT_REFRESH_SECRET'),
+        expiresIn: this.refreshTtlSeconds(),
+      }),
+    ]);
+
+    return { accessToken, refreshToken };
+  }
+
+  /**
+   * Подписывает токены и открывает новую сессию.
+   * Используется при регистрации и входе; refresh идёт через rotateRefreshToken.
+   */
   private async generateAndSaveTokens(
     userId: string,
     email: string,
     role: Role,
   ): Promise<AuthTokens> {
     const tokenId = crypto.randomUUID();
-    const payload: JwtPayload = { sub: userId, email, role };
-    const refreshPayload: JwtRefreshPayload = { ...payload, jti: tokenId };
-
-    const accessSecret = this.configService.get<string>('JWT_ACCESS_SECRET');
-    const accessExpiration = Number(
-      this.configService.get<number>('JWT_ACCESS_EXPIRATION', 900),
-    );
-
-    const refreshSecret = this.configService.get<string>('JWT_REFRESH_SECRET');
-    const refreshExpiration = Number(
-      this.configService.get<number>('JWT_REFRESH_EXPIRATION', 604800),
-    );
-
-    const [accessToken, refreshToken] = await Promise.all([
-      this.jwtService.signAsync(payload, {
-        secret: accessSecret,
-        expiresIn: accessExpiration,
-      }),
-      this.jwtService.signAsync(refreshPayload, {
-        secret: refreshSecret,
-        expiresIn: refreshExpiration,
-      }),
-    ]);
+    const tokens = await this.signTokens(userId, email, role, tokenId);
 
     await this.redisService.saveRefreshToken(
       userId,
       tokenId,
-      refreshExpiration,
+      this.refreshTtlSeconds(),
     );
 
-    return { accessToken, refreshToken };
+    return tokens;
   }
 }
