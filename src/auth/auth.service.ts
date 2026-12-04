@@ -3,6 +3,7 @@ import {
   ConflictException,
   UnauthorizedException,
   BadRequestException,
+  Logger,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
@@ -22,6 +23,7 @@ import { MailService } from '../mail/mail.service';
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
@@ -82,7 +84,17 @@ export class AuthService {
         throw this.mapRegistrationConflict(error);
       });
 
-    await this.mailService.sendWelcomeEmail(user.email, dto.username);
+    // AUTH-37: приветственное письмо — фоновая задача. Сбой SMTP не должен
+    // превращать успешную регистрацию в 500: пользователь уже создан в БД.
+    void this.mailService
+      .sendWelcomeEmail(user.email, dto.username)
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `Приветственное письмо не отправлено для ${user.id}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      });
 
     return this.generateAndSaveTokens(user.id, user.email, user.role);
   }
@@ -201,36 +213,38 @@ export class AuthService {
    *
    * Ответ одинаков независимо от того, существует ли email — чтобы
    * эндпоинт нельзя было использовать для перебора адресов.
+   *
+   * AUTH-38: письмо отправляется в фоне. При await сбой SMTP давал 500
+   * для существующего адреса и 200 для несуществующего — разница кодов
+   * раскрывала существование аккаунта, обходя защиту сообщением.
    */
   async forgotPassword(dto: ForgotPasswordDto): Promise<{ message: string }> {
+    const message =
+      'If this email exists, a password reset link has been sent.';
+
     const user = await this.prisma.user.findUnique({
       where: { email: dto.email },
       include: { profile: true },
     });
 
-    // Безопасный ответ: не раскрываем, существует ли такой email в базе
     if (!user || !user.isActive) {
-      return {
-        message: 'If this email exists, a password reset link has been sent.',
-      };
+      return { message };
     }
 
-    // 1. Генерация безопасного случайного токена
     const resetToken = crypto.randomBytes(32).toString('hex');
-
-    // 2. Сохранение токена в Redis на 15 минут (900 секунд)
     await this.redisService.savePasswordResetToken(user.id, resetToken, 900);
 
-    // 3. Отправка письма с шаблоном Handlebars
-    await this.mailService.sendPasswordResetEmail(
-      user.email,
-      resetToken,
-      user.profile?.username,
-    );
+    void this.mailService
+      .sendPasswordResetEmail(user.email, resetToken, user.profile?.username)
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `Письмо сброса не отправлено для ${user.id}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      });
 
-    return {
-      message: 'If this email exists, a password reset link has been sent.',
-    };
+    return { message };
   }
 
   /**
