@@ -15,7 +15,7 @@ import {
   JwtRefreshPayload,
 } from './interfaces/jwt-payload.interface';
 import { AuthTokens } from './interfaces/tokens.interface';
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import { ChangePasswordDto, LoginDto, RegisterDto } from './dto/auth.dto';
 import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
 import { MailService } from '../mail/mail.service';
@@ -33,46 +33,78 @@ export class AuthService {
   /**
    * Регистрирует пользователя, создаёт профиль и открывает первую сессию.
    *
+   * AUTH-13: предварительные проверки не атомарны — два параллельных запроса
+   * проходят их оба. Авторитетен уникальный индекс в БД, поэтому P2002
+   * переводится в осмысленный 409 вместо generic-сообщения фильтра.
+   * Pre-check оставлен как быстрый путь: argon2 дорогой, не считаем его
+   * для заведомых дублей.
+   *
    * @throws ConflictException если email или username уже заняты
    */
   async register(dto: RegisterDto): Promise<AuthTokens> {
     const existingUser = await this.prisma.user.findUnique({
       where: { email: dto.email },
+      select: { id: true },
     });
 
     if (existingUser) {
       throw new ConflictException('User with this email already exists');
     }
 
-    if (dto.username) {
-      const existingProfile = await this.prisma.profile.findUnique({
-        where: { username: dto.username },
-      });
-      if (existingProfile) {
-        throw new ConflictException('Username is already taken');
-      }
+    const existingProfile = await this.prisma.profile.findUnique({
+      where: { username: dto.username },
+      select: { id: true },
+    });
+
+    if (existingProfile) {
+      throw new ConflictException('Username is already taken');
     }
 
     const passwordHash = await argon2.hash(dto.password);
-    const username = dto.username || `user_${Date.now()}`;
 
-    const user = await this.prisma.user.create({
-      data: {
-        email: dto.email,
-        passwordHash,
-        profile: {
-          create: {
-            username,
-            bio: dto.bio,
+    const user = await this.prisma.user
+      .create({
+        data: {
+          email: dto.email,
+          passwordHash,
+          profile: {
+            create: {
+              username: dto.username,
+              bio: dto.bio,
+              // AUTH-10: поля принимались в DTO, но не сохранялись.
+              firstName: dto.firstName,
+              lastName: dto.lastName,
+            },
           },
         },
-      },
-    });
+      })
+      .catch((error: unknown) => {
+        throw this.mapRegistrationConflict(error);
+      });
 
-    // Отправка приветственного письма (асинхронно)
-    await this.mailService.sendWelcomeEmail(user.email, username);
+    await this.mailService.sendWelcomeEmail(user.email, dto.username);
 
     return this.generateAndSaveTokens(user.id, user.email, user.role);
+  }
+
+  /**
+   * Переводит P2002 в 409 с указанием конкретного занятого поля.
+   * Остальные ошибки пропускает без изменений — их обработает глобальный фильтр.
+   */
+  private mapRegistrationConflict(error: unknown): Error {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    ) {
+      const target = error.meta?.target;
+      const fields = Array.isArray(target) ? target : [];
+
+      return fields.some((field) => field === 'username')
+        ? new ConflictException('Username is already taken')
+        : new ConflictException('User with this email already exists');
+    }
+
+    return error instanceof Error ? error : new Error(String(error));
   }
 
   /**
