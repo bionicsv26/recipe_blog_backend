@@ -159,13 +159,13 @@ export class UploadsService implements OnModuleInit {
     }
 
     try {
-      const image = sharp(file.buffer);
-      const metadata = await image.metadata();
-
-      const processedBuffer = await image
+      // UPL-03: resolveWithObject даёт размеры ПОСЛЕ resize.
+      // metadata() до обработки возвращал размеры оригинала, и в БД
+      // попадали пропорции, не соответствующие сохранённому файлу.
+      const { data, info } = await sharp(file.buffer)
         .resize(1920, 1080, { fit: 'inside', withoutEnlargement: true })
         .webp({ quality: 80 })
-        .toBuffer();
+        .toBuffer({ resolveWithObject: true });
 
       const key = `${folder}/${randomUUID()}.webp`;
 
@@ -173,7 +173,7 @@ export class UploadsService implements OnModuleInit {
         new PutObjectCommand({
           Bucket: this.bucketName,
           Key: key,
-          Body: processedBuffer,
+          Body: data,
           ContentType: 'image/webp',
         }),
       );
@@ -181,8 +181,8 @@ export class UploadsService implements OnModuleInit {
       return {
         url: `${this.publicUrl}/${key}`,
         key,
-        width: metadata.width || 0,
-        height: metadata.height || 0,
+        width: info.width,
+        height: info.height,
       };
     } catch (error) {
       if (

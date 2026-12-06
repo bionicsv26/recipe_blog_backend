@@ -70,7 +70,7 @@ export class UploadsController {
       new ParseFilePipe({
         validators: [
           new MaxFileSizeValidator({ maxSize: 5 * 1024 * 1024 }),
-          new FileTypeValidator({ fileType: /(jpg|jpeg|png|webp|avif)$/ }),
+          new FileTypeValidator({ fileType: /^image\/(jpeg|png|webp|avif)$/ }),
         ],
         exceptionFactory: (error) => new BadRequestException(error),
       }),
