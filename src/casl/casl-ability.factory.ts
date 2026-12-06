@@ -155,7 +155,7 @@ export class CaslAbilityFactory {
         }
 
         // Детекция сущностей по характерным полям Prisma моделей
-        if ('cookingTime' in obj || 'prepTime' in obj || 'authorId' in obj) {
+        if ('cookTime' in obj || 'prepTime' in obj || 'authorId' in obj) {
           return 'Recipe';
         }
         if ('rating' in obj && 'recipeId' in obj) {
