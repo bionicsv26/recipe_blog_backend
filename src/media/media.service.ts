@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   OnModuleDestroy,
@@ -196,10 +197,18 @@ export class MediaService implements OnModuleDestroy {
     tempUrlOrKey: string,
     targetFolder: 'recipes' | 'avatars' | 'steps',
     entityId: string,
+    ownerId: string,
   ): Promise<string> {
     const sourceKey = this.extractKeyFromUrl(tempUrlOrKey);
     if (!sourceKey || !sourceKey.startsWith('temp/')) {
       return tempUrlOrKey;
+    }
+
+    // MEDIA-03: закрепить можно только свой temp-файл.
+    if (!sourceKey.startsWith(`temp/${ownerId}/`)) {
+      throw new ForbiddenException(
+        'Нельзя использовать файл, загруженный другим пользователем',
+      );
     }
 
     const fileName = sourceKey.split('/').pop();

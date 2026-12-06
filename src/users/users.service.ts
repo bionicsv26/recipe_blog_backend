@@ -129,6 +129,7 @@ export class UsersService {
         dto.avatarUrl,
         'avatars',
         targetUserId,
+        currentUser.id,
       );
     }
 

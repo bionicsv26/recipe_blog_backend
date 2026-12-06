@@ -167,7 +167,12 @@ export class UploadsService implements OnModuleInit {
         .webp({ quality: 80 })
         .toBuffer({ resolveWithObject: true });
 
-      const key = `${folder}/${randomUUID()}.webp`;
+      // MEDIA-03: temp-ключ содержит владельца, чтобы moveToPermanent
+      // мог проверить принадлежность, а не полагаться на неугадываемость UUID.
+      const key =
+        folder === 'temp'
+          ? `temp/${user.id}/${randomUUID()}.webp`
+          : `${folder}/${randomUUID()}.webp`;
 
       await this.s3Client.send(
         new PutObjectCommand({

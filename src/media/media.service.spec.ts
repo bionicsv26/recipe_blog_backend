@@ -1,4 +1,8 @@
-import { BadRequestException, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Logger,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MediaService } from './media.service';
 
@@ -58,7 +62,25 @@ describe('MediaService', () => {
     send.mockRejectedValue(new Error('copy failed'));
 
     await expect(
-      service.moveToPermanent('temp/user-1/abc.webp', 'avatars', 'user-1'),
+      service.moveToPermanent(
+        'temp/user-1/abc.webp',
+        'avatars',
+        'user-1',
+        'user-1',
+      ),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('MEDIA-03: чужой temp-файл закрепить нельзя', async () => {
+    await expect(
+      service.moveToPermanent(
+        'temp/victim/abc.webp',
+        'avatars',
+        'attacker',
+        'attacker',
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    expect(send).not.toHaveBeenCalled();
   });
 });
