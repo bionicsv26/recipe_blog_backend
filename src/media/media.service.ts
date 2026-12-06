@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   S3Client,
@@ -25,7 +30,6 @@ export class MediaService implements OnModuleDestroy {
     const accessKeyId = this.configService.getOrThrow<string>('S3_ACCESS_KEY');
     const secretAccessKey =
       this.configService.getOrThrow<string>('S3_SECRET_KEY');
-    const useSSL = this.configService.get<string>('S3_USE_SSL') === 'true';
 
     this.s3Client = new S3Client({
       endpoint,
@@ -35,7 +39,6 @@ export class MediaService implements OnModuleDestroy {
         secretAccessKey,
       },
       forcePathStyle: true,
-      tls: useSSL,
     });
   }
 
@@ -106,7 +109,11 @@ export class MediaService implements OnModuleDestroy {
   }
 
   /**
-   * Удаляет массив файлов пакетным запросом (batch delete)
+   * Удаляет массив файлов пакетными запросами.
+   *
+   * MEDIA-02: S3 принимает максимум 1000 ключей за запрос. Без разбиения
+   * на чанки запрос с большим числом ключей падал целиком, и cleanup
+   * молча переставал убирать сирот.
    */
   async deleteFiles(fileUrlsOrKeys: string[]): Promise<number> {
     const keys = fileUrlsOrKeys
@@ -115,27 +122,33 @@ export class MediaService implements OnModuleDestroy {
 
     if (keys.length === 0) return 0;
 
-    try {
-      const command = new DeleteObjectsCommand({
-        Bucket: this.bucketName,
-        Delete: {
-          Objects: keys.map((Key) => ({ Key })),
-          Quiet: true,
-        },
-      });
+    const CHUNK_SIZE = 1000;
+    let deletedCount = 0;
 
-      const response = await this.s3Client.send(command);
-      const errorsCount = response.Errors?.length || 0;
-      const deletedCount = keys.length - errorsCount;
+    for (let i = 0; i < keys.length; i += CHUNK_SIZE) {
+      const chunk = keys.slice(i, i + CHUNK_SIZE);
 
-      this.logger.log(
-        `Batch deletion complete: ${deletedCount}/${keys.length} files removed`,
-      );
-      return deletedCount;
-    } catch (error) {
-      this.logger.error('Failed to batch delete files from S3/MinIO', error);
-      return 0;
+      try {
+        const response = await this.s3Client.send(
+          new DeleteObjectsCommand({
+            Bucket: this.bucketName,
+            Delete: { Objects: chunk.map((Key) => ({ Key })), Quiet: true },
+          }),
+        );
+
+        deletedCount += chunk.length - (response.Errors?.length ?? 0);
+      } catch (error) {
+        this.logger.error(
+          `Failed to delete chunk ${i / CHUNK_SIZE + 1} from S3/MinIO`,
+          error,
+        );
+      }
     }
+
+    this.logger.log(
+      `Batch deletion complete: ${deletedCount}/${keys.length} files removed`,
+    );
+    return deletedCount;
   }
 
   /**
@@ -217,7 +230,9 @@ export class MediaService implements OnModuleDestroy {
         `Failed to move object from ${sourceKey} to ${destinationKey}`,
         error,
       );
-      return tempUrlOrKey;
+      throw new BadRequestException(
+        'Не удалось закрепить загруженный файл. Загрузите его заново.',
+      );
     }
   }
 }
