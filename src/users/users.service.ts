@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -71,7 +72,15 @@ export class UsersService {
   }
 
   /**
-   * Обновление профиля с проверкой CASL
+   * Обновление профиля с проверкой CASL.
+   *
+   * AUTH-12: username больше не генерируется из Date.now() — при отсутствии
+   * профиля и без username в запросе возвращаем 400. Придуманная идентичность
+   * хуже явного запроса, а коллизии timestamp давали 409 на ровном месте.
+   *
+   * AUTH-39: старый аватар удаляется только после успешной записи в БД.
+   * Раньше удаление шло первым, и сбой upsert оставлял в базе ссылку
+   * на уже удалённый файл.
    */
   async updateProfile(
     targetUserId: string,
@@ -94,9 +103,17 @@ export class UsersService {
       );
     }
 
+    const username = dto.username ?? user.profile?.username;
+    if (!username) {
+      throw new BadRequestException(
+        'Для создания профиля необходимо указать username',
+      );
+    }
+
     if (dto.username && dto.username !== user.profile?.username) {
       const existingProfile = await this.prisma.profile.findUnique({
         where: { username: dto.username },
+        select: { userId: true },
       });
 
       if (existingProfile && existingProfile.userId !== targetUserId) {
@@ -115,19 +132,11 @@ export class UsersService {
       );
     }
 
-    if (
-      oldAvatarUrl &&
-      dto.avatarUrl !== undefined &&
-      oldAvatarUrl !== finalAvatarUrl
-    ) {
-      await this.mediaService.deleteFile(oldAvatarUrl);
-    }
-
     const updatedProfile = await this.prisma.profile.upsert({
       where: { userId: targetUserId },
       create: {
         userId: targetUserId,
-        username: dto.username || `user_${Date.now()}`,
+        username,
         firstName: dto.firstName,
         lastName: dto.lastName,
         bio: dto.bio,
@@ -141,6 +150,16 @@ export class UsersService {
         ...(dto.avatarUrl !== undefined && { avatarUrl: finalAvatarUrl }),
       },
     });
+
+    // AUTH-39: удаляем старый файл только после успешной записи.
+    // Сбой удаления не ломает ответ — осиротевший файл подберёт cleanup-задача.
+    if (
+      oldAvatarUrl &&
+      dto.avatarUrl !== undefined &&
+      oldAvatarUrl !== finalAvatarUrl
+    ) {
+      await this.mediaService.deleteFile(oldAvatarUrl).catch(() => undefined);
+    }
 
     return {
       id: user.id,
