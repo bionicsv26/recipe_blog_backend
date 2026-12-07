@@ -11,6 +11,7 @@ import { QueryTagsDto } from './dto/query-tags.dto';
 import { CreateTagDto } from './dto/create-tag.dto';
 import { UpdateTagDto } from './dto/update-tag.dto';
 import { ensureSlug } from '../common/utils/slugify.util';
+import { escapeLike } from '../common/dto/query.schema';
 import type { CurrentUserData } from '../common/decorators/current-user.decorator';
 
 @Injectable()
@@ -26,13 +27,15 @@ export class TagsService {
     return this.prisma.tag.findMany({
       where: search
         ? {
-            name: { contains: search, mode: 'insensitive' },
+            name: { contains: escapeLike(search), mode: 'insensitive' },
           }
         : undefined,
       take: limit,
       orderBy: { name: 'asc' },
       include: {
-        _count: { select: { recipes: true } },
+        _count: {
+          select: { recipes: { where: { recipe: { isPublished: true } } } },
+        },
       },
     });
   }
