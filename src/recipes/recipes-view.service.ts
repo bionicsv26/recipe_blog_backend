@@ -8,6 +8,39 @@ export class RecipesViewService {
   private readonly logger = new Logger(RecipesViewService.name);
   private readonly HASH_KEY = 'recipe:views:pending';
   private readonly CHUNK_SIZE = 500;
+  private readonly DEDUP_TTL_SECONDS = 3600;
+
+  /**
+   * VIEW-02: забирает и удаляет хэш одной атомарной операцией.
+   * pipeline лишь батчит команды — между HGETALL и DEL другие клиенты
+   * успевали сделать HINCRBY, и эти инкременты терялись.
+   *
+   * KEYS[1] — хэш накопленных просмотров.
+   * Возвращает плоский массив [field, value, field, value, ...].
+   */
+  private static readonly DRAIN_SCRIPT = `
+    local data = redis.call('HGETALL', KEYS[1])
+    if #data > 0 then
+      redis.call('DEL', KEYS[1])
+    end
+    return data
+  `;
+
+  /**
+   * VIEW-08: дедупликация и инкремент — одна операция.
+   * Раздельные SET NX и HINCRBY теряли просмотр при сбое второй команды:
+   * дедуп-ключ оставался, счётчик нет, и повторный визит в течение часа
+   * уже не засчитывался.
+   *
+   * KEYS[1] — дедуп-ключ, KEYS[2] — хэш просмотров.
+   * ARGV[1] — TTL дедупликации, ARGV[2] — recipeId.
+   */
+  private static readonly COUNT_SCRIPT = `
+    if redis.call('SET', KEYS[1], '1', 'EX', ARGV[1], 'NX') then
+      return redis.call('HINCRBY', KEYS[2], ARGV[2], 1)
+    end
+    return 0
+  `;
 
   constructor(
     private readonly redis: RedisService,
@@ -15,7 +48,10 @@ export class RecipesViewService {
   ) {}
 
   /**
-   * Асинхронный инкремент просмотра с защитой от накрутки (дедупликация на 1 час)
+   * Асинхронный инкремент просмотра с защитой от накрутки.
+   * Один визит клиента на рецепт засчитывается не чаще раза в час.
+   *
+   * @param clientIdentifier идентификатор посетителя (IP или userId)
    */
   async incrementView(
     recipeId: string,
@@ -23,44 +59,28 @@ export class RecipesViewService {
   ): Promise<void> {
     const dedupKey = `recipe:viewed:${recipeId}:${clientIdentifier}`;
 
-    // Пытаемся установить ключ на 1 час только если его еще нет (NX)
-    const isNewVisit = await this.redis.client.set(
+    await this.redis.client.eval(
+      RecipesViewService.COUNT_SCRIPT,
+      2,
       dedupKey,
-      '1',
-      'EX',
-      3600,
-      'NX',
+      this.HASH_KEY,
+      String(this.DEDUP_TTL_SECONDS),
+      recipeId,
     );
-
-    if (isNewVisit) {
-      // Инкрементируем накопленный счетчик в общем хэше
-      await this.redis.client.hincrby(this.HASH_KEY, recipeId, 1);
-    }
   }
 
   /**
-   * Периодический сброс накопленных просмотров в PostgreSQL раз в 1 минуту.
+   * Периодический сброс накопленных просмотров в PostgreSQL раз в минуту.
    *
-   * ВНИМАНИЕ: pipeline НЕ атомарен — между HGETALL и DEL другие клиенты
-   * успевают сделать HINCRBY, и эти инкременты теряются (VIEW-02, PR10).
+   * Дельты забираются атомарно (VIEW-02), поэтому конкурентные инкременты
+   * либо попадают в текущую пачку, либо остаются в хэше до следующей.
    */
   @Cron(CronExpression.EVERY_MINUTE)
   async syncViewsToDatabase(): Promise<void> {
-    const pipeline = this.redis.client.pipeline();
-    pipeline.hgetall(this.HASH_KEY);
-    pipeline.del(this.HASH_KEY);
-
-    const results = await pipeline.exec();
-    if (!results || !results[0] || results[0][0]) {
+    const entries = await this.drainPendingViews();
+    if (entries.length === 0) {
       return;
     }
-
-    const viewsData = results[0][1] as Record<string, string> | null;
-    if (!viewsData || Object.keys(viewsData).length === 0) {
-      return;
-    }
-
-    const entries = Object.entries(viewsData);
 
     // VIEW-01: удалённые рецепты отбрасываем — иначе P2025 валит всю пачку,
     // дельты возвращаются в Redis и счётчик застревает навсегда.
@@ -115,13 +135,46 @@ export class RecipesViewService {
     }
   }
 
-  private async restoreDeltas(entries: [string, string][]): Promise<void> {
-    for (const [recipeId, countStr] of entries) {
-      await this.redis.client.hincrby(
-        this.HASH_KEY,
-        recipeId,
-        parseInt(countStr, 10),
-      );
+  /**
+   * Атомарно забирает накопленные дельты и очищает хэш.
+   * Возвращает пары [recipeId, count] в виде строк, как их отдаёт Redis.
+   */
+  private async drainPendingViews(): Promise<[string, string][]> {
+    const raw = await this.redis.client.eval(
+      RecipesViewService.DRAIN_SCRIPT,
+      1,
+      this.HASH_KEY,
+    );
+
+    if (!Array.isArray(raw) || raw.length === 0) {
+      return [];
     }
+
+    const entries: [string, string][] = [];
+    for (let i = 0; i < raw.length; i += 2) {
+      entries.push([String(raw[i]), String(raw[i + 1])]);
+    }
+
+    return entries;
+  }
+
+  /**
+   * Возвращает дельты в Redis после сбоя записи.
+   *
+   * HINCRBY аддитивен, поэтому возврат безопасно смешивается с новыми
+   * инкрементами, пришедшими за время синхронизации.
+   * Отправляется одним pipeline вместо N последовательных round trips.
+   */
+  private async restoreDeltas(entries: [string, string][]): Promise<void> {
+    if (entries.length === 0) {
+      return;
+    }
+
+    const pipeline = this.redis.client.pipeline();
+    for (const [recipeId, countStr] of entries) {
+      pipeline.hincrby(this.HASH_KEY, recipeId, parseInt(countStr, 10));
+    }
+
+    await pipeline.exec();
   }
 }
