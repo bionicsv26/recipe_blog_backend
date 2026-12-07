@@ -11,12 +11,14 @@ import { CaslAbilityFactory, Action } from '../casl/casl-ability.factory';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { CurrentUserData } from '../common/decorators/current-user.decorator';
 import { QueryReviewsDto } from './dto/query-reviews.dto';
+import { MediaService } from '../media/media.service';
 
 @Injectable()
 export class ReviewsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly caslAbilityFactory: CaslAbilityFactory,
+    private readonly mediaService: MediaService,
   ) {}
 
   /**
@@ -96,6 +98,24 @@ export class ReviewsService {
       }
     }
 
+    // UPL-04: USER не имеет Manage на Upload и грузит картинки отзывов в temp/.
+    // Без закрепления cleanup удалял их через 24 часа, и отзыв терял фото.
+    // Делаем это ДО транзакции: S3-операции внутри продлили бы её до таймаута.
+    // entityId = recipeId, потому что review.id для нового отзыва ещё не существует.
+    const preparedImages = dto.images
+      ? await Promise.all(
+          dto.images.map(async (img) => {
+            const url = await this.mediaService.moveToPermanent(
+              img.url,
+              'reviews',
+              recipeId,
+              user.id,
+            );
+            return { url, order: img.order };
+          }),
+        )
+      : undefined;
+
     return this.prisma.$transaction(async (tx) => {
       // Создание или обновление отзыва (upsert)
       const review = await tx.review.upsert({
@@ -118,11 +138,11 @@ export class ReviewsService {
       });
 
       // Синхронизация фото к отзыву
-      if (dto.images !== undefined) {
+      if (preparedImages !== undefined) {
         await tx.reviewImage.deleteMany({ where: { reviewId: review.id } });
-        if (dto.images.length > 0) {
+        if (preparedImages.length > 0) {
           await tx.reviewImage.createMany({
-            data: dto.images.map((img) => ({
+            data: preparedImages.map((img) => ({
               reviewId: review.id,
               url: img.url,
               order: img.order,

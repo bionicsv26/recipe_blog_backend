@@ -195,7 +195,7 @@ export class MediaService implements OnModuleDestroy {
    */
   async moveToPermanent(
     tempUrlOrKey: string,
-    targetFolder: 'recipes' | 'avatars' | 'steps',
+    targetFolder: 'recipes' | 'avatars' | 'reviews',
     entityId: string,
     ownerId: string,
   ): Promise<string> {

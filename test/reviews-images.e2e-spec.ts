@@ -10,7 +10,9 @@ describe('REV-01 · фото отзыва при повторном POST', () =>
   let token: string;
   let recipeId: string;
 
-  const base = 'http://localhost:9000/recipe-media-test/temp';
+  // Постоянные URL: этот спек про синхронизацию фото, а не про перемещение
+  // из temp. Закрепление проверяется в reviews-images-move.e2e-spec.ts.
+  const base = 'http://localhost:9000/recipe-media-test/reviews';
   const images = [{ url: `${base}/review-1.webp`, order: 0 }];
 
   beforeAll(async () => {
