@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CaslAbilityFactory, Action } from '../casl/casl-ability.factory';
 import { QueryFavoritesDto } from './dto/query-favorites.dto';
 import type { CurrentUserData } from '../common/decorators/current-user.decorator';
+import { uniqueViolationFields } from '../common/utils/prisma-conflict.util';
 
 @Injectable()
 export class FavoritesService {
@@ -111,12 +112,17 @@ export class FavoritesService {
       throw new ConflictException('Рецепт уже находится в избранном');
     }
 
-    await this.prisma.favorite.create({
-      data: {
-        userId: user.id,
-        recipeId,
-      },
-    });
+    try {
+      await this.prisma.favorite.create({
+        data: { userId: user.id, recipeId },
+      });
+    } catch (error) {
+      // FAV-01: pre-check не атомарен, авторитетен уникальный индекс.
+      if (uniqueViolationFields(error)) {
+        throw new ConflictException('Рецепт уже находится в избранном');
+      }
+      throw error;
+    }
 
     return { message: 'Рецепт успешно добавлен в избранное', recipeId };
   }
@@ -156,16 +162,20 @@ export class FavoritesService {
   }
 
   /**
-   * Проверка, находится ли рецепт в избранном у пользователя
+   * Проверка, находится ли рецепт в избранном у пользователя.
+   *
+   * FAV-02: фильтр по isPublished согласован с getMyFavorites. Раньше
+   * снятый с публикации рецепт давал isFavorite: true, но в списке
+   * его не было.
    */
   async checkStatus(recipeId: string, user: CurrentUserData) {
-    const favorite = await this.prisma.favorite.findUnique({
+    const favorite = await this.prisma.favorite.findFirst({
       where: {
-        userId_recipeId: {
-          userId: user.id,
-          recipeId,
-        },
+        userId: user.id,
+        recipeId,
+        recipe: { isPublished: true },
       },
+      select: { recipeId: true },
     });
 
     return { isFavorite: !!favorite };

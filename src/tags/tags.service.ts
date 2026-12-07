@@ -13,6 +13,7 @@ import { UpdateTagDto } from './dto/update-tag.dto';
 import { ensureSlug } from '../common/utils/slugify.util';
 import { escapeLike } from '../common/dto/query.schema';
 import type { CurrentUserData } from '../common/decorators/current-user.decorator';
+import { uniqueViolationFields } from '../common/utils/prisma-conflict.util';
 
 @Injectable()
 export class TagsService {
@@ -69,12 +70,16 @@ export class TagsService {
       );
     }
 
-    return this.prisma.tag.create({
-      data: {
-        name: dto.name,
-        slug,
-      },
-    });
+    try {
+      return this.prisma.tag.create({
+        data: {
+          name: dto.name,
+          slug,
+        },
+      });
+    } catch (error) {
+      throw this.mapConflict(error);
+    }
   }
 
   async update(id: string, dto: UpdateTagDto, user: CurrentUserData) {
@@ -93,13 +98,34 @@ export class TagsService {
       slug = ensureSlug(dto.name, 'tag');
     }
 
-    return this.prisma.tag.update({
-      where: { id },
-      data: {
-        ...dto,
-        slug,
-      },
-    });
+    try {
+      return this.prisma.tag.update({
+        where: { id },
+        data: {
+          ...dto,
+          slug,
+        },
+      });
+    } catch (error) {
+      throw this.mapConflict(error);
+    }
+  }
+
+  /**
+   * TAG-12: гонка при создании и переименовании даёт P2002.
+   * Pre-check не атомарен, авторитетен уникальный индекс.
+   */
+  private mapConflict(error: unknown): Error {
+    const fields = uniqueViolationFields(error);
+    if (fields) {
+      return new ConflictException(
+        fields.includes('slug')
+          ? 'Тег с таким slug уже существует'
+          : 'Тег с таким названием уже существует',
+      );
+    }
+
+    return error instanceof Error ? error : new Error(String(error));
   }
 
   async remove(id: string, user: CurrentUserData) {

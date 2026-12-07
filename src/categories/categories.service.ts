@@ -9,6 +9,7 @@ import {
   UpdateCategoryDto,
 } from './dto/create-category.dto';
 import { ensureSlug } from '../common/utils/slugify.util';
+import { uniqueViolationFields } from '../common/utils/prisma-conflict.util';
 
 @Injectable()
 export class CategoriesService {
@@ -62,15 +63,19 @@ export class CategoriesService {
       );
     }
 
-    return this.prisma.category.create({
-      data: {
-        name: dto.name,
-        slug,
-        description: dto.description,
-        imageUrl: dto.imageUrl,
-        order: dto.order,
-      },
-    });
+    try {
+      return await this.prisma.category.create({
+        data: {
+          name: dto.name,
+          slug,
+          description: dto.description,
+          imageUrl: dto.imageUrl,
+          order: dto.order,
+        },
+      });
+    } catch (error) {
+      throw this.mapConflict(error);
+    }
   }
 
   async update(id: string, dto: UpdateCategoryDto) {
@@ -84,13 +89,31 @@ export class CategoriesService {
       slug = ensureSlug(dto.name, 'category');
     }
 
-    return this.prisma.category.update({
-      where: { id },
-      data: {
-        ...dto,
-        slug,
-      },
-    });
+    try {
+      return await this.prisma.category.update({
+        where: { id },
+        data: { ...dto, slug },
+      });
+    } catch (error) {
+      throw this.mapConflict(error);
+    }
+  }
+
+  /**
+   * CAT-06: коллизия slug при переименовании раньше давала generic 409.
+   * Pre-check в create не покрывает update и не атомарен.
+   */
+  private mapConflict(error: unknown): Error {
+    const fields = uniqueViolationFields(error);
+    if (fields) {
+      return new ConflictException(
+        fields.includes('slug')
+          ? 'Категория с таким slug уже существует'
+          : 'Категория с таким названием уже существует',
+      );
+    }
+
+    return error instanceof Error ? error : new Error(String(error));
   }
 
   async remove(id: string) {
