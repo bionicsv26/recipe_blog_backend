@@ -143,4 +143,38 @@ describe('RecipesViewService', () => {
       expect(redis.client.eval).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('VIEW-07 · защита от наложения', () => {
+    it('повторный запуск во время синхронизации пропускается', async () => {
+      const { service, redis, prisma } = setup({ a: '1' });
+
+      let release: (() => void) | undefined;
+      prisma.$transaction.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+      );
+
+      const first = service.syncViewsToDatabase();
+      // Даём первому запуску дойти до заблокированной транзакции.
+      await new Promise((resolve) => setImmediate(resolve));
+
+      await service.syncViewsToDatabase();
+
+      expect(redis.client.eval).toHaveBeenCalledTimes(1);
+
+      release?.();
+      await first;
+    });
+
+    it('после завершения следующий запуск проходит', async () => {
+      const { service, redis } = setup({ a: '1' });
+
+      await service.syncViewsToDatabase();
+      await service.syncViewsToDatabase();
+
+      expect(redis.client.eval).toHaveBeenCalledTimes(2);
+    });
+  });
 });

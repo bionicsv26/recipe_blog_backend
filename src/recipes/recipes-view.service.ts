@@ -9,6 +9,7 @@ export class RecipesViewService {
   private readonly HASH_KEY = 'recipe:views:pending';
   private readonly CHUNK_SIZE = 500;
   private readonly DEDUP_TTL_SECONDS = 3600;
+  private isSyncing = false;
 
   /**
    * VIEW-02: забирает и удаляет хэш одной атомарной операцией.
@@ -72,11 +73,31 @@ export class RecipesViewService {
   /**
    * Периодический сброс накопленных просмотров в PostgreSQL раз в минуту.
    *
-   * Дельты забираются атомарно (VIEW-02), поэтому конкурентные инкременты
-   * либо попадают в текущую пачку, либо остаются в хэше до следующей.
+   * VIEW-07: guard от наложения. Корректность обеспечена атомарным drain
+   * (VIEW-02) — параллельные запуски забрали бы непересекающиеся дельты.
+   * Guard нужен, чтобы при медленной БД запуски не копились и не выедали
+   * пул соединений. Действует в рамках процесса, не между репликами.
    */
   @Cron(CronExpression.EVERY_MINUTE)
   async syncViewsToDatabase(): Promise<void> {
+    if (this.isSyncing) {
+      this.logger.warn('Предыдущая синхронизация ещё идёт, пропуск запуска');
+      return;
+    }
+
+    this.isSyncing = true;
+    try {
+      await this.flushPendingViews();
+    } finally {
+      this.isSyncing = false;
+    }
+  }
+
+  /**
+   * Забирает накопленные дельты и применяет их к БД чанками.
+   * Отделён от cron-обёртки, чтобы guard читался в трёх строках.
+   */
+  private async flushPendingViews(): Promise<void> {
     const entries = await this.drainPendingViews();
     if (entries.length === 0) {
       return;
@@ -162,7 +183,8 @@ export class RecipesViewService {
    * Возвращает дельты в Redis после сбоя записи.
    *
    * HINCRBY аддитивен, поэтому возврат безопасно смешивается с новыми
-   * инкрементами, пришедшими за время синхронизации.
+   * инкрементами, пришедшими за время синхронизации. Перезапись через
+   * HSET затёрла бы их.
    * Отправляется одним pipeline вместо N последовательных round trips.
    */
   private async restoreDeltas(entries: [string, string][]): Promise<void> {
