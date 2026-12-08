@@ -1,6 +1,5 @@
 import {
   Injectable,
-  ConflictException,
   UnauthorizedException,
   BadRequestException,
   Logger,
@@ -20,6 +19,7 @@ import { Prisma, Role } from '@prisma/client';
 import { ChangePasswordDto, LoginDto, RegisterDto } from './dto/auth.dto';
 import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
 import { MailService } from '../mail/mail.service';
+import { conflict } from '../common/utils/prisma-conflict.util';
 
 @Injectable()
 export class AuthService {
@@ -50,7 +50,7 @@ export class AuthService {
     });
 
     if (existingUser) {
-      throw new ConflictException('User with this email already exists');
+      throw conflict('User with this email already exists');
     }
 
     const existingProfile = await this.prisma.profile.findUnique({
@@ -59,7 +59,7 @@ export class AuthService {
     });
 
     if (existingProfile) {
-      throw new ConflictException('Username is already taken');
+      throw conflict('Username is already taken');
     }
 
     const passwordHash = await argon2.hash(dto.password);
@@ -112,8 +112,8 @@ export class AuthService {
       const fields = Array.isArray(target) ? target : [];
 
       return fields.some((field) => field === 'username')
-        ? new ConflictException('Username is already taken')
-        : new ConflictException('User with this email already exists');
+        ? conflict('Username is already taken')
+        : conflict('User with this email already exists');
     }
 
     return error instanceof Error ? error : new Error(String(error));

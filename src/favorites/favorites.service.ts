@@ -1,5 +1,4 @@
 import {
-  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -9,7 +8,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CaslAbilityFactory, Action } from '../casl/casl-ability.factory';
 import { QueryFavoritesDto } from './dto/query-favorites.dto';
 import type { CurrentUserData } from '../common/decorators/current-user.decorator';
-import { uniqueViolationFields } from '../common/utils/prisma-conflict.util';
+import {
+  conflict,
+  uniqueViolationFields,
+} from '../common/utils/prisma-conflict.util';
 
 @Injectable()
 export class FavoritesService {
@@ -109,7 +111,7 @@ export class FavoritesService {
     });
 
     if (existing) {
-      throw new ConflictException('Рецепт уже находится в избранном');
+      throw conflict('Рецепт уже находится в избранном');
     }
 
     try {
@@ -119,11 +121,7 @@ export class FavoritesService {
     } catch (error) {
       // FAV-01: pre-check не атомарен, авторитетен уникальный индекс.
       if (uniqueViolationFields(error)) {
-        throw new ConflictException({
-          statusCode: 409,
-          code: 'P2002',
-          message: 'Рецепт уже находится в избранном',
-        });
+        throw conflict('Рецепт уже находится в избранном');
       }
       throw error;
     }

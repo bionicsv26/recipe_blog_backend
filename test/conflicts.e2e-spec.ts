@@ -63,4 +63,26 @@ describe('Осмысленные 409', () => {
     expect(res.status).toBe(409);
     expect(JSON.stringify(res.body)).toContain('Категория');
   });
+
+  it('CMN-05: конфликт из pre-check тоже несёт code', async () => {
+    const admin = await createUser(app, { role: Role.ADMIN });
+    const token = (await loginAs(app, admin.email)).accessToken;
+    const http = () => request(app.getHttpServer());
+
+    await http()
+      .post('/categories')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Дубликат' })
+      .expect(201);
+
+    const res = await http()
+      .post('/categories')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Дубликат' })
+      .expect(409);
+
+    expect(res.body.code).toBe('P2002');
+    expect(res.body.statusCode).toBe(409);
+    expect(res.body.message).toBeDefined();
+  });
 });

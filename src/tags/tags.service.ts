@@ -1,5 +1,4 @@
 import {
-  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -12,7 +11,10 @@ import { CreateTagDto } from './dto/create-tag.dto';
 import { UpdateTagDto } from './dto/update-tag.dto';
 import { ensureSlug } from '../common/utils/slugify.util';
 import { escapeLike } from '../common/dto/query.schema';
-import { uniqueViolationFields } from '../common/utils/prisma-conflict.util';
+import {
+  conflict,
+  uniqueViolationFields,
+} from '../common/utils/prisma-conflict.util';
 import type { CurrentUserData } from '../common/decorators/current-user.decorator';
 
 @Injectable()
@@ -87,9 +89,7 @@ export class TagsService {
     });
 
     if (existing) {
-      throw new ConflictException(
-        'Тег с таким названием или slug уже существует',
-      );
+      throw conflict('Тег с таким названием или slug уже существует');
     }
 
     try {
@@ -163,13 +163,11 @@ export class TagsService {
   private mapConflict(error: unknown): Error {
     const fields = uniqueViolationFields(error);
     if (fields) {
-      return new ConflictException({
-        statusCode: 409,
-        code: 'P2002',
-        message: fields.includes('slug')
+      return conflict(
+        fields.includes('slug')
           ? 'Тег с таким slug уже существует'
           : 'Тег с таким названием уже существует',
-      });
+      );
     }
 
     return error instanceof Error ? error : new Error(String(error));

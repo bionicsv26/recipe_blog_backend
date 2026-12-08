@@ -1,15 +1,14 @@
-import {
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateCategoryDto,
   UpdateCategoryDto,
 } from './dto/create-category.dto';
 import { ensureSlug } from '../common/utils/slugify.util';
-import { uniqueViolationFields } from '../common/utils/prisma-conflict.util';
+import {
+  conflict,
+  uniqueViolationFields,
+} from '../common/utils/prisma-conflict.util';
 
 @Injectable()
 export class CategoriesService {
@@ -58,9 +57,7 @@ export class CategoriesService {
     });
 
     if (existing) {
-      throw new ConflictException(
-        'Категория с таким названием или slug уже существует',
-      );
+      throw conflict('Категория с таким названием или slug уже существует');
     }
 
     try {
@@ -106,13 +103,11 @@ export class CategoriesService {
   private mapConflict(error: unknown): Error {
     const fields = uniqueViolationFields(error);
     if (fields) {
-      return new ConflictException({
-        statusCode: 409,
-        code: 'P2002',
-        message: fields.includes('slug')
+      return conflict(
+        fields.includes('slug')
           ? 'Категория с таким slug уже существует'
           : 'Категория с таким названием уже существует',
-      });
+      );
     }
 
     return error instanceof Error ? error : new Error(String(error));
