@@ -119,7 +119,11 @@ export class FavoritesService {
     } catch (error) {
       // FAV-01: pre-check не атомарен, авторитетен уникальный индекс.
       if (uniqueViolationFields(error)) {
-        throw new ConflictException('Рецепт уже находится в избранном');
+        throw new ConflictException({
+          statusCode: 409,
+          code: 'P2002',
+          message: 'Рецепт уже находится в избранном',
+        });
       }
       throw error;
     }

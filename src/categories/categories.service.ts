@@ -106,11 +106,13 @@ export class CategoriesService {
   private mapConflict(error: unknown): Error {
     const fields = uniqueViolationFields(error);
     if (fields) {
-      return new ConflictException(
-        fields.includes('slug')
+      return new ConflictException({
+        statusCode: 409,
+        code: 'P2002',
+        message: fields.includes('slug')
           ? 'Категория с таким slug уже существует'
           : 'Категория с таким названием уже существует',
-      );
+      });
     }
 
     return error instanceof Error ? error : new Error(String(error));

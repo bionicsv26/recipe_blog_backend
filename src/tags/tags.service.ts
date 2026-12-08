@@ -12,8 +12,8 @@ import { CreateTagDto } from './dto/create-tag.dto';
 import { UpdateTagDto } from './dto/update-tag.dto';
 import { ensureSlug } from '../common/utils/slugify.util';
 import { escapeLike } from '../common/dto/query.schema';
-import type { CurrentUserData } from '../common/decorators/current-user.decorator';
 import { uniqueViolationFields } from '../common/utils/prisma-conflict.util';
+import type { CurrentUserData } from '../common/decorators/current-user.decorator';
 
 @Injectable()
 export class TagsService {
@@ -22,6 +22,14 @@ export class TagsService {
     private readonly caslAbilityFactory: CaslAbilityFactory,
   ) {}
 
+  /**
+   * Поиск и автодополнение тегов.
+   *
+   * TAG-10: search экранируется — иначе `%` и `_` работают как LIKE-шаблоны
+   * и запрос «50%» матчит всё.
+   * TAG-11: считаются только опубликованные рецепты, как в категориях.
+   * Прежний счётчик включал черновики и раскрывал их существование.
+   */
   async findAll(query: QueryTagsDto) {
     const { search, limit } = query;
 
@@ -41,6 +49,12 @@ export class TagsService {
     });
   }
 
+  /**
+   * Наиболее популярные теги.
+   *
+   * TAG-11: сортировка и счётчик по опубликованным рецептам — иначе
+   * черновики влияли на порядок популярности в публичном списке.
+   */
   async findPopular(limit = 10) {
     return this.prisma.tag.findMany({
       take: limit,
@@ -48,11 +62,19 @@ export class TagsService {
         recipes: { _count: 'desc' },
       },
       include: {
-        _count: { select: { recipes: true } },
+        _count: {
+          select: { recipes: { where: { recipe: { isPublished: true } } } },
+        },
       },
     });
   }
 
+  /**
+   * Создаёт тег.
+   *
+   * @throws ForbiddenException если нет права на создание тегов
+   * @throws ConflictException если название или slug уже заняты
+   */
   async create(dto: CreateTagDto, user: CurrentUserData) {
     const ability = this.caslAbilityFactory.createForUser(user);
     if (ability.cannot(Action.Create, 'Tag')) {
@@ -71,17 +93,21 @@ export class TagsService {
     }
 
     try {
-      return this.prisma.tag.create({
-        data: {
-          name: dto.name,
-          slug,
-        },
+      return await this.prisma.tag.create({
+        data: { name: dto.name, slug },
       });
     } catch (error) {
       throw this.mapConflict(error);
     }
   }
 
+  /**
+   * Обновляет тег. Slug пересчитывается при смене названия.
+   *
+   * @throws NotFoundException если тег не найден
+   * @throws ForbiddenException если нет права на редактирование
+   * @throws ConflictException если новое название или slug заняты
+   */
   async update(id: string, dto: UpdateTagDto, user: CurrentUserData) {
     const tag = await this.prisma.tag.findUnique({ where: { id } });
     if (!tag) {
@@ -99,12 +125,9 @@ export class TagsService {
     }
 
     try {
-      return this.prisma.tag.update({
+      return await this.prisma.tag.update({
         where: { id },
-        data: {
-          ...dto,
-          slug,
-        },
+        data: { ...dto, slug },
       });
     } catch (error) {
       throw this.mapConflict(error);
@@ -112,22 +135,11 @@ export class TagsService {
   }
 
   /**
-   * TAG-12: гонка при создании и переименовании даёт P2002.
-   * Pre-check не атомарен, авторитетен уникальный индекс.
+   * Удаляет тег. Привязки к рецептам уходят каскадом (onDelete в схеме).
+   *
+   * @throws NotFoundException если тег не найден
+   * @throws ForbiddenException если нет права на удаление
    */
-  private mapConflict(error: unknown): Error {
-    const fields = uniqueViolationFields(error);
-    if (fields) {
-      return new ConflictException(
-        fields.includes('slug')
-          ? 'Тег с таким slug уже существует'
-          : 'Тег с таким названием уже существует',
-      );
-    }
-
-    return error instanceof Error ? error : new Error(String(error));
-  }
-
   async remove(id: string, user: CurrentUserData) {
     const tag = await this.prisma.tag.findUnique({ where: { id } });
     if (!tag) {
@@ -141,5 +153,25 @@ export class TagsService {
 
     await this.prisma.tag.delete({ where: { id } });
     return { message: 'Тег успешно удален' };
+  }
+
+  /**
+   * TAG-12: pre-check не атомарен, авторитетен уникальный индекс.
+   * P2002 переводится в осмысленное 409 с сохранением `code` — конверт
+   * ошибки должен быть однородным с тем, что отдаёт глобальный фильтр.
+   */
+  private mapConflict(error: unknown): Error {
+    const fields = uniqueViolationFields(error);
+    if (fields) {
+      return new ConflictException({
+        statusCode: 409,
+        code: 'P2002',
+        message: fields.includes('slug')
+          ? 'Тег с таким slug уже существует'
+          : 'Тег с таким названием уже существует',
+      });
+    }
+
+    return error instanceof Error ? error : new Error(String(error));
   }
 }

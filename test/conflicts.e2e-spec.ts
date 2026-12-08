@@ -26,7 +26,7 @@ describe('Осмысленные 409', () => {
 
     const add = () =>
       request(app.getHttpServer())
-        .post(`/recipes/${recipe.id}/favorite`)
+        .post(`/favorites/${recipe.id}`)
         .set('Authorization', `Bearer ${token}`);
 
     const results = await Promise.all([add(), add()]);
