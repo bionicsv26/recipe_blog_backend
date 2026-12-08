@@ -115,7 +115,7 @@ export class TagsService {
     }
 
     const ability = this.caslAbilityFactory.createForUser(user);
-    if (ability.cannot(Action.Update, subject('Tag', tag as any))) {
+    if (ability.cannot(Action.Update, subject('Tag', tag))) {
       throw new ForbiddenException('Недостаточно прав для редактирования тега');
     }
 
@@ -143,7 +143,7 @@ export class TagsService {
     }
 
     const ability = this.caslAbilityFactory.createForUser(user);
-    if (ability.cannot(Action.Delete, subject('Tag', tag as any))) {
+    if (ability.cannot(Action.Delete, subject('Tag', tag))) {
       throw new ForbiddenException('Недостаточно прав для удаления тега');
     }
 

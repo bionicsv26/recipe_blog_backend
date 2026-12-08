@@ -355,7 +355,7 @@ export class RecipesService {
         throw new NotFoundException(`Recipe with slug "${slug}" not found`);
       }
       const ability = this.caslAbilityFactory.createForUser(currentUser);
-      if (!ability.can(Action.Read, subject('Recipe', recipe as any))) {
+      if (!ability.can(Action.Read, subject('Recipe', recipe))) {
         throw new ForbiddenException('You cannot access this draft recipe');
       }
     }
@@ -373,7 +373,7 @@ export class RecipesService {
     }
 
     const ability = this.caslAbilityFactory.createForUser(user);
-    if (!ability.can(Action.Update, subject('Recipe', recipe as any))) {
+    if (!ability.can(Action.Update, subject('Recipe', recipe))) {
       throw new ForbiddenException('You are not allowed to edit this recipe');
     }
 
@@ -490,7 +490,7 @@ export class RecipesService {
     }
 
     const ability = this.caslAbilityFactory.createForUser(user);
-    if (!ability.can(Action.Delete, subject('Recipe', recipe as any))) {
+    if (!ability.can(Action.Delete, subject('Recipe', recipe))) {
       throw new ForbiddenException('You are not allowed to delete this recipe');
     }
 

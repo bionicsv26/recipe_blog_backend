@@ -34,7 +34,7 @@ export class UsersService {
     }
 
     const ability = this.caslAbilityFactory.createForUser(currentUser);
-    if (ability.cannot(Action.Read, subject('User', user as any))) {
+    if (ability.cannot(Action.Read, subject('User', user))) {
       throw new ForbiddenException(
         'У вас нет прав для просмотра этого профиля',
       );
@@ -97,7 +97,7 @@ export class UsersService {
     }
 
     const ability = this.caslAbilityFactory.createForUser(currentUser);
-    if (ability.cannot(Action.Update, subject('User', user as any))) {
+    if (ability.cannot(Action.Update, subject('User', user))) {
       throw new ForbiddenException(
         'У вас нет прав на редактирование этого профиля',
       );

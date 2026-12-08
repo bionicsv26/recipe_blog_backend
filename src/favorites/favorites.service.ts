@@ -147,7 +147,7 @@ export class FavoritesService {
     }
 
     const ability = this.caslAbilityFactory.createForUser(user);
-    if (ability.cannot(Action.Delete, subject('Favorite', existing as any))) {
+    if (ability.cannot(Action.Delete, subject('Favorite', existing))) {
       throw new ForbiddenException('У вас нет прав на удаление этой записи');
     }
 

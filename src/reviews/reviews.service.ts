@@ -85,9 +85,7 @@ export class ReviewsService {
 
     // Проверка CASL прав
     if (existingReview) {
-      if (
-        ability.cannot(Action.Update, subject('Review', existingReview as any))
-      ) {
+      if (ability.cannot(Action.Update, subject('Review', existingReview))) {
         throw new ForbiddenException(
           'У вас нет прав на редактирование этого отзыва',
         );
@@ -221,7 +219,7 @@ export class ReviewsService {
     const ability = this.caslAbilityFactory.createForUser(user);
 
     // CASL проверяет: { userId: user.id } или 'manage all' / 'delete Review' (MODERATOR/ADMIN)
-    if (ability.cannot(Action.Delete, subject('Review', review as any))) {
+    if (ability.cannot(Action.Delete, subject('Review', review))) {
       throw new ForbiddenException('У вас нет прав на удаление этого отзыва');
     }
 
