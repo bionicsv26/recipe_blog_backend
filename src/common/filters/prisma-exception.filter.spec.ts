@@ -21,10 +21,11 @@ describe('PrismaExceptionFilter', () => {
     return { host, status, json };
   };
 
-  const known = (code: string) =>
+  const known = (code: string, meta?: Record<string, unknown>) =>
     new Prisma.PrismaClientKnownRequestError('db error', {
       code,
       clientVersion: '6.0.0',
+      ...(meta ? { meta } : {}),
     });
 
   it.each<[string, HttpStatus]>([
@@ -34,6 +35,10 @@ describe('PrismaExceptionFilter', () => {
     ['P2000', HttpStatus.BAD_REQUEST],
     ['P2024', HttpStatus.SERVICE_UNAVAILABLE],
     ['P2028', HttpStatus.SERVICE_UNAVAILABLE],
+    // FILTER-01: конфликт транзакции — конкурентная запись, повтор разрешим.
+    ['P2034', HttpStatus.CONFLICT],
+    // FILTER-01: обрыв соединения транзиентен, это не внутренняя ошибка.
+    ['P1017', HttpStatus.SERVICE_UNAVAILABLE],
   ])('%s -> %i', (code, expected) => {
     const { host, status, json } = makeHost();
 
@@ -45,12 +50,32 @@ describe('PrismaExceptionFilter', () => {
     );
   });
 
-  it('неизвестный код -> 500', () => {
-    const { host, status } = makeHost();
+  it('неизвестный код -> 500 с сохранением кода', () => {
+    const { host, status, json } = makeHost();
 
     new PrismaExceptionFilter().catch(known('P9999'), host);
 
     expect(status).toHaveBeenCalledWith(HttpStatus.INTERNAL_SERVER_ERROR);
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'P9999' }),
+    );
+  });
+
+  it('не утекает meta: ни имена полей, ни значения', () => {
+    const { host, json } = makeHost();
+
+    new PrismaExceptionFilter().catch(
+      known('P2002', {
+        target: ['email'],
+        fieldValue: 'secret@example.com',
+      }),
+      host,
+    );
+
+    const body = JSON.stringify(json.mock.calls[0][0]);
+    expect(body).not.toContain('secret@example.com');
+    expect(body).not.toContain('target');
+    expect(body).not.toContain('fieldValue');
   });
 
   it('ValidationError -> 400 без утечки текста Prisma', () => {

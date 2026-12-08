@@ -55,6 +55,16 @@ const KNOWN_CODES: Record<string, MappedError> = {
     status: HttpStatus.SERVICE_UNAVAILABLE,
     message: 'Transaction timed out, retry later',
   },
+  // FILTER-01: конфликт транзакции — конкурентная запись, повтор разрешим.
+  P2034: {
+    status: HttpStatus.CONFLICT,
+    message: 'Concurrent modification, retry the request',
+  },
+  // FILTER-01: обрыв соединения транзиентен, это не внутренняя ошибка.
+  P1017: {
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+    message: 'Database connection lost, retry later',
+  },
 };
 
 @Catch(
