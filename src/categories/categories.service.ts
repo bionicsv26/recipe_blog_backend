@@ -81,15 +81,12 @@ export class CategoriesService {
       throw new NotFoundException(`Категория с ID "${id}" не найдена`);
     }
 
-    let slug = category.slug;
-    if (dto.name && dto.name !== category.name) {
-      slug = ensureSlug(dto.name, 'category');
-    }
-
     try {
       return await this.prisma.category.update({
         where: { id },
-        data: { ...dto, slug },
+        // CAT-03: slug не пересчитывается — URL категории остаётся стабильным
+        // при переименовании, как у рецептов (REC-02).
+        data: { ...dto },
       });
     } catch (error) {
       throw this.mapConflict(error);

@@ -119,15 +119,11 @@ export class TagsService {
       throw new ForbiddenException('Недостаточно прав для редактирования тега');
     }
 
-    let slug = tag.slug;
-    if (dto.name && dto.name !== tag.name) {
-      slug = ensureSlug(dto.name, 'tag');
-    }
-
     try {
       return await this.prisma.tag.update({
         where: { id },
-        data: { ...dto, slug },
+        // TAG-04: slug не пересчитывается — стабильность URL фильтра по тегу.
+        data: { ...dto },
       });
     } catch (error) {
       throw this.mapConflict(error);
