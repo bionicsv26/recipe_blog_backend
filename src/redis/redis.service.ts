@@ -197,14 +197,15 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
    * Ключ конкретной сессии: `refresh_token:<userId>:<tokenId>`.
    */
   private refreshKey(userId: string, tokenId: string): string {
-    return `refresh_token:${userId}:${tokenId}`;
+    // Hash-tag {userId}: все ключи пользователя в одном слоте Redis Cluster.
+    return `refresh_token:{${userId}}:${tokenId}`;
   }
 
   /**
    * Префикс refresh-ключей пользователя — для построения ключей внутри Lua.
    */
   private refreshPrefix(userId: string): string {
-    return `refresh_token:${userId}:`;
+    return `refresh_token:{${userId}}:`;
   }
 
   /**
@@ -212,7 +213,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
    * Заменяет перебор KEYS по всему keyspace (REDIS-01).
    */
   private sessionIndexKey(userId: string): string {
-    return `sessions:${userId}`;
+    return `sessions:{${userId}}`;
   }
 
   /**

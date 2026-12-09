@@ -30,7 +30,7 @@ describe('THROTTLE-02 · скользящее окно', () => {
   });
 
   afterEach(async () => {
-    const counter = `throttle:default:${key}`;
+    const counter = `throttle:default:{${key}}`;
     await redis.client.del(counter, `${counter}:block`);
   });
 

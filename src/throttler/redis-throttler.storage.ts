@@ -72,7 +72,8 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
     blockDuration: number,
     throttlerName: string,
   ): Promise<ThrottlerStorageRecord> {
-    const counterKey = `throttle:${throttlerName}:${key}`;
+    // Hash-tag {key}: счётчик и блокировка обязаны лежать в одном слоте.
+    const counterKey = `throttle:${throttlerName}:{${key}}`;
     const blockKey = `${counterKey}:block`;
 
     try {

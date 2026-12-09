@@ -30,8 +30,8 @@ describe('AUTH-15 · лимит сессий', () => {
     await service.invalidateAllUserSessions(userId);
   });
 
-  const indexKey = () => `sessions:${userId}`;
-  const refreshKey = (t: string) => `refresh_token:${userId}:${t}`;
+  const indexKey = () => `sessions:{${userId}}`;
+  const refreshKey = (t: string) => `refresh_token:{${userId}}:${t}`;
 
   it('шестой логин вытесняет первый и удаляет его ключ', async () => {
     const ids: string[] = [];

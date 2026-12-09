@@ -41,7 +41,7 @@ describe('Фабрики и auth-хелпер', () => {
     const { jti } = app.get(JwtService).decode(refreshToken) as { jti: string };
     const keys = await app
       .get(RedisService)
-      .client.keys(`refresh_token:${user.id}:*`);
+      .client.keys(`refresh_token:{${user.id}}:*`);
 
     expect(keys).toHaveLength(1);
     expect(keys[0]).toContain(jti);
