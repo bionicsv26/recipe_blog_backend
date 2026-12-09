@@ -65,6 +65,8 @@ export const envValidationSchema = Joi.object({
 
   FRONTEND_URL: Joi.string().uri().default('http://localhost:5173'),
 
+  MAX_SESSIONS_PER_USER: Joi.number().integer().min(1).max(50).default(5),
+
   // S3 / MinIO
   // MediaService читает их через getOrThrow, а UploadsService и S3HealthIndicator
   // молча подставляли дефолты minioadmin. Теперь опечатка в имени переменной

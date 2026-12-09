@@ -11,26 +11,102 @@ import Redis from 'ioredis';
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   private readonly redisClient: Redis;
   private readonly logger = new Logger(RedisService.name);
+  private readonly maxSessions: number;
 
   /**
-   * AUTH-03: проверка старого токена, его удаление и запись нового —
-   * одна атомарная операция. Раздельные GET/DEL давали replay-окно:
-   * два параллельных запроса с одним токеном проходили проверку оба.
+   * AUTH-15: регистрирует сессию и вытесняет старейшие сверх лимита.
    *
-   * KEYS[1] — старый refresh-ключ
-   * KEYS[2] — индекс сессий пользователя
-   * KEYS[3] — новый refresh-ключ
-   * ARGV[1] — старый tokenId, ARGV[2] — новый tokenId, ARGV[3] — TTL
+   * KEYS[1] — ZSET-индекс сессий, KEYS[2] — новый refresh-ключ.
+   * ARGV[1] — tokenId, ARGV[2] — TTL, ARGV[3] — лимит,
+   * ARGV[4] — now (мс), ARGV[5] — префикс refresh-ключей.
+   *
+   * Первый блок мигрирует легаси SET в ZSET на месте: старым членам ставим
+   * score 0, их возраст неизвестен, считаем старейшими. Атомарно, поэтому
+   * окно двойного чтения при деплое не нужно.
+   *
+   * Ключи вытесняемых сессий строятся из префикса внутри скрипта — допустимо
+   * для одиночного Redis. Для кластера потребуются hash-tags
+   * (`refresh_token:{userId}:tokenId`), чтобы все ключи легли в один слот.
+   *
+   * Возвращает список вытесненных tokenId.
+   */
+  private static readonly ADD_SESSION_SCRIPT = `
+    if redis.call('TYPE', KEYS[1])['ok'] == 'set' then
+      local members = redis.call('SMEMBERS', KEYS[1])
+      redis.call('DEL', KEYS[1])
+      for i = 1, #members do
+        redis.call('ZADD', KEYS[1], 0, members[i])
+      end
+    end
+
+    redis.call('SET', KEYS[2], 'valid', 'EX', ARGV[2])
+    redis.call('ZADD', KEYS[1], ARGV[4], ARGV[1])
+    redis.call('EXPIRE', KEYS[1], ARGV[2])
+
+    local evicted = {}
+    local excess = redis.call('ZCARD', KEYS[1]) - tonumber(ARGV[3])
+    if excess > 0 then
+      local old = redis.call('ZRANGE', KEYS[1], 0, excess - 1)
+      for i = 1, #old do
+        redis.call('DEL', ARGV[5] .. old[i])
+        redis.call('ZREM', KEYS[1], old[i])
+        evicted[#evicted + 1] = old[i]
+      end
+    end
+
+    return evicted
+  `;
+
+  /**
+   * AUTH-03 + AUTH-15: атомарная ротация с сохранением возраста сессии.
+   *
+   * KEYS[1] — старый refresh-ключ, KEYS[2] — индекс, KEYS[3] — новый ключ.
+   * ARGV[1] — старый tokenId, ARGV[2] — новый, ARGV[3] — TTL, ARGV[4] — now.
+   *
+   * Score переносится со старого члена: возраст устройства считается от
+   * логина, а не от последнего refresh. Иначе активное устройство вечно
+   * обновляло бы score и никогда не вытеснялось.
+   *
+   * Возвращает 0, если старый токен уже использован или истёк — это и есть
+   * обнаружение повторного использования; состояние при этом не меняется.
    */
   private static readonly ROTATE_SCRIPT = `
+    if redis.call('TYPE', KEYS[2])['ok'] == 'set' then
+      local members = redis.call('SMEMBERS', KEYS[2])
+      redis.call('DEL', KEYS[2])
+      for i = 1, #members do
+        redis.call('ZADD', KEYS[2], 0, members[i])
+      end
+    end
+
     if redis.call('GET', KEYS[1]) ~= 'valid' then
       return 0
     end
+
+    local score = redis.call('ZSCORE', KEYS[2], ARGV[1]) or ARGV[4]
+
     redis.call('DEL', KEYS[1])
-    redis.call('SREM', KEYS[2], ARGV[1])
+    redis.call('ZREM', KEYS[2], ARGV[1])
     redis.call('SET', KEYS[3], 'valid', 'EX', ARGV[3])
-    redis.call('SADD', KEYS[2], ARGV[2])
+    redis.call('ZADD', KEYS[2], score, ARGV[2])
     redis.call('EXPIRE', KEYS[2], ARGV[3])
+    return 1
+  `;
+
+  /**
+   * Удаляет член индекса независимо от его типа: легаси SET мог остаться,
+   * если после деплоя не было ни логина, ни ротации.
+   *
+   * KEYS[1] — индекс, KEYS[2] — refresh-ключ. ARGV[1] — tokenId.
+   */
+  private static readonly REMOVE_SESSION_SCRIPT = `
+    local t = redis.call('TYPE', KEYS[1])['ok']
+    if t == 'set' then
+      redis.call('SREM', KEYS[1], ARGV[1])
+    elseif t == 'zset' then
+      redis.call('ZREM', KEYS[1], ARGV[1])
+    end
+    redis.call('DEL', KEYS[2])
     return 1
   `;
 
@@ -38,6 +114,10 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     const host = this.configService.get<string>('REDIS_HOST', 'localhost');
     const port = this.configService.get<number>('REDIS_PORT', 6379);
     const password = this.configService.get<string>('REDIS_PASSWORD');
+
+    this.maxSessions = Number(
+      this.configService.get<string>('MAX_SESSIONS_PER_USER', '5'),
+    );
 
     this.redisClient = new Redis({
       host,
@@ -81,10 +161,10 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Ждёт готовности соединения максимум 3 секунды.
+   *
    * С `enableOfflineQueue: false` команда, отправленная до `ready`, падает
-   * вместо ожидания — это ловило бы нас на boot и в тестах.
-   * Не бросает: падение приложения из-за медленного Redis хуже degraded-режима,
-   * о котором сообщит health-эндпоинт.
+   * вместо ожидания. Не бросает: падение приложения из-за медленного Redis
+   * хуже degraded-режима, о котором сообщит health-эндпоинт.
    */
   async onModuleInit(): Promise<void> {
     if (this.redisClient.status === 'ready') return;
@@ -121,35 +201,51 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * SET-индекс сессий пользователя: `sessions:<userId>`.
-   * Заменяет перебор KEYS по всему keyspace.
+   * Префикс refresh-ключей пользователя — для построения ключей внутри Lua.
+   */
+  private refreshPrefix(userId: string): string {
+    return `refresh_token:${userId}:`;
+  }
+
+  /**
+   * ZSET-индекс сессий пользователя: `sessions:<userId>`, score = время логина.
+   * Заменяет перебор KEYS по всему keyspace (REDIS-01).
    */
   private sessionIndexKey(userId: string): string {
     return `sessions:${userId}`;
   }
 
   /**
-   * Сохраняет сессию и добавляет её в индекс пользователя.
+   * Регистрирует сессию, вытесняя старейшие сверх лимита (AUTH-15).
    *
-   * TTL индекса обновляется до TTL новой сессии: члены SET не имеют
-   * собственного TTL, и без этого истёкшие tokenId копились бы вечно.
-   * Индекс всегда переживает самого молодого члена и исчезает вместе с ним.
+   * TTL индекса обновляется до TTL новой сессии: члены не имеют своего TTL,
+   * и без этого истёкшие tokenId копились бы вечно.
+   *
+   * Порядок вытеснения совпадает с порядком истечения — TTL у всех сессий
+   * одинаков, поэтому первыми уходят уже мёртвые записи, затем самые старые
+   * устройства. Отдельная зачистка протухших членов не нужна.
    *
    * @param ttlSeconds время жизни сессии в секундах
+   * @returns tokenId вытесненных сессий — для логирования
    */
   async saveRefreshToken(
     userId: string,
     tokenId: string,
     ttlSeconds: number,
-  ): Promise<void> {
-    const index = this.sessionIndexKey(userId);
+  ): Promise<string[]> {
+    const evicted = await this.redisClient.eval(
+      RedisService.ADD_SESSION_SCRIPT,
+      2,
+      this.sessionIndexKey(userId),
+      this.refreshKey(userId, tokenId),
+      tokenId,
+      String(ttlSeconds),
+      String(this.maxSessions),
+      String(Date.now()),
+      this.refreshPrefix(userId),
+    );
 
-    await this.redisClient
-      .multi()
-      .set(this.refreshKey(userId, tokenId), 'valid', 'EX', ttlSeconds)
-      .sadd(index, tokenId)
-      .expire(index, ttlSeconds)
-      .exec();
+    return Array.isArray(evicted) ? evicted.map(String) : [];
   }
 
   /**
@@ -162,15 +258,12 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Атомарно потребляет старый refresh-токен и создаёт новый (rotation).
-   *
-   * Возвращает `false`, если старый токен уже был использован или истёк —
-   * это и есть обнаружение повторного использования. Состояние в Redis
-   * при этом не меняется.
+   * Возраст сессии в индексе сохраняется.
    *
    * Lua, а не GETDEL: работает на любом Redis >= 2.6 и позволяет обновить
-   * индекс сессий в той же операции.
+   * индекс в той же операции.
    *
-   * @returns true, если ротация выполнена
+   * @returns true, если ротация выполнена; false — токен уже использован
    */
   async rotateRefreshToken(
     userId: string,
@@ -187,6 +280,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       oldTokenId,
       newTokenId,
       String(ttlSeconds),
+      String(Date.now()),
     );
 
     return result === 1;
@@ -196,11 +290,13 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
    * Инвалидирует одну сессию и убирает её из индекса (logout).
    */
   async invalidateRefreshToken(userId: string, tokenId: string): Promise<void> {
-    await this.redisClient
-      .multi()
-      .del(this.refreshKey(userId, tokenId))
-      .srem(this.sessionIndexKey(userId), tokenId)
-      .exec();
+    await this.redisClient.eval(
+      RedisService.REMOVE_SESSION_SCRIPT,
+      2,
+      this.sessionIndexKey(userId),
+      this.refreshKey(userId, tokenId),
+      tokenId,
+    );
   }
 
   /**
@@ -208,10 +304,20 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
    *
    * REDIS-01: KEYS блокирует однопоточный Redis на всё время перебора
    * keyspace. Индекс даёт O(M) по сессиям одного юзера.
+   *
+   * Читает индекс любого типа: легаси SET мог остаться, если после деплоя
+   * не было ни одного логина или ротации, которые мигрируют его на месте.
    */
   async invalidateAllUserSessions(userId: string): Promise<void> {
     const index = this.sessionIndexKey(userId);
-    const tokenIds = await this.redisClient.smembers(index);
+    const type = await this.redisClient.type(index);
+
+    const tokenIds =
+      type === 'zset'
+        ? await this.redisClient.zrange(index, 0, '-1')
+        : type === 'set'
+          ? await this.redisClient.smembers(index)
+          : [];
 
     const batch = this.redisClient.multi();
     for (const tokenId of tokenIds) {
@@ -232,23 +338,25 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     token: string,
     ttlSeconds = 900,
   ): Promise<void> {
-    const key = `password_reset:${token}`;
-    await this.redisClient.set(key, userId, 'EX', ttlSeconds);
+    await this.redisClient.set(
+      `password_reset:${token}`,
+      userId,
+      'EX',
+      ttlSeconds,
+    );
   }
 
   /**
    * Возвращает userId по токену сброса или null, если токен невалиден.
    */
   async getUserIdByPasswordResetToken(token: string): Promise<string | null> {
-    const key = `password_reset:${token}`;
-    return this.redisClient.get(key);
+    return this.redisClient.get(`password_reset:${token}`);
   }
 
   /**
    * Удаляет использованный токен сброса, исключая повторное применение.
    */
   async invalidatePasswordResetToken(token: string): Promise<void> {
-    const key = `password_reset:${token}`;
-    await this.redisClient.del(key);
+    await this.redisClient.del(`password_reset:${token}`);
   }
 }
