@@ -24,6 +24,8 @@ import { HealthModule } from './health/health.module';
 import { UsersModule } from './users/users.module';
 import { MediaModule } from './media/media.module';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
+import { RedisService } from './redis/redis.service';
+import { RedisThrottlerStorage } from './throttler/redis-throttler.storage';
 
 @Module({
   imports: [
@@ -44,13 +46,21 @@ import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter'
         index: false,
       },
     }),
-    ThrottlerModule.forRoot([
-      {
-        name: 'default',
-        ttl: 60000, // 60 секунд (в миллисекундах)
-        limit: 60, // 60 запросов в минуту
-      },
-    ]),
+    ThrottlerModule.forRootAsync({
+      imports: [RedisModule],
+      inject: [RedisService],
+      useFactory: (redis: RedisService) => ({
+        throttlers: [
+          {
+            name: 'default',
+            ttl: 60000,
+            limit: 60,
+          },
+        ],
+        // THROTTLE-02: счётчики в Redis — общие для всех реплик.
+        storage: new RedisThrottlerStorage(redis),
+      }),
+    }),
     PrismaModule,
     RedisModule,
     AuthModule,
