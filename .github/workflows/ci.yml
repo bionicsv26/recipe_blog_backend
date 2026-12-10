@@ -23,6 +23,11 @@ jobs:
           node-version: '24'
           cache: npm
 
+      # Node 24 поставляется с npm 11; фиксируем мажор, чтобы дерево
+      # зависимостей в CI совпадало с локальным.
+      - name: Pin npm
+        run: npm install -g npm@12
+
       - name: Install dependencies
         run: npm ci
 
