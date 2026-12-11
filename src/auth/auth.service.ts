@@ -161,7 +161,11 @@ export class AuthService {
    * @throws UnauthorizedException если пользователь неактивен либо токен
    *         невалиден, истёк или уже был использован
    */
-  async refreshTokens(userId: string, jti: string): Promise<AuthTokens> {
+  async refreshTokens(
+    userId: string,
+    jti: string,
+    family?: string,
+  ): Promise<AuthTokens> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
     });
@@ -171,18 +175,16 @@ export class AuthService {
     }
 
     const newTokenId = crypto.randomUUID();
-    const tokens = await this.signTokens(
-      user.id,
-      user.email,
-      user.role,
-      newTokenId,
-    );
+
+    // AUTH-16: легаси-токен без family получает семейство при первой ротации.
+    const nextFamily = family ?? crypto.randomUUID();
 
     const rotated = await this.redisService.rotateRefreshToken(
       userId,
       jti,
       newTokenId,
       this.refreshTtlSeconds(),
+      nextFamily,
     );
 
     // AUTH-36: 401, не 403 — аутентификации нет, а не «нет прав».
@@ -190,7 +192,14 @@ export class AuthService {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
-    return tokens;
+    // AUTH-40: подпись только после успешной ротации.
+    return this.signTokens(
+      user.id,
+      user.email,
+      user.role,
+      newTokenId,
+      nextFamily,
+    );
   }
 
   /**
@@ -337,20 +346,25 @@ export class AuthService {
   /**
    * Только подписывает пару токенов, без записи в Redis.
    *
-   * Выделено из generateAndSaveTokens, чтобы refreshTokens мог подписать
-   * новые токены до атомарной ротации: при отказе ротации подписи
-   * отбрасываются, а состояние хранилища остаётся прежним.
+   * Вызывается после успешной ротации: подпись не выполняется для
+   * отклонённого запроса (AUTH-40).
    *
    * @param tokenId jti для refresh-токена
+   * @param family идентификатор цепочки ротаций
    */
   private async signTokens(
     userId: string,
     email: string,
     role: Role,
     tokenId: string,
+    family: string,
   ): Promise<AuthTokens> {
     const payload: JwtPayload = { sub: userId, email, role };
-    const refreshPayload: JwtRefreshPayload = { ...payload, jti: tokenId };
+    const refreshPayload: JwtRefreshPayload = {
+      ...payload,
+      jti: tokenId,
+      family,
+    };
 
     const accessExpiration = Number(
       this.configService.get<number>('JWT_ACCESS_EXPIRATION', 900),
@@ -380,13 +394,21 @@ export class AuthService {
     role: Role,
   ): Promise<AuthTokens> {
     const tokenId = crypto.randomUUID();
-    const tokens = await this.signTokens(userId, email, role, tokenId);
+    const family = crypto.randomUUID();
+    const tokens = await this.signTokens(userId, email, role, tokenId, family);
 
-    await this.redisService.saveRefreshToken(
+    const evicted = await this.redisService.saveRefreshToken(
       userId,
       tokenId,
       this.refreshTtlSeconds(),
+      family,
     );
+
+    if (evicted.length > 0) {
+      this.logger.log(
+        `AUTH-15: вытеснено ${evicted.length} старых сессий пользователя ${userId}`,
+      );
+    }
 
     return tokens;
   }

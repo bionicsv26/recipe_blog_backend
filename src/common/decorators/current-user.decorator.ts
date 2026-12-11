@@ -6,6 +6,7 @@ export interface CurrentUserData {
   email: string;
   role: Role;
   jti?: string;
+  family?: string;
 }
 
 /**

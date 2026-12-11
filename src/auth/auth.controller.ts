@@ -89,7 +89,11 @@ export class AuthController {
     @CurrentUser() user: RefreshUserData,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const tokens = await this.authService.refreshTokens(user.id, user.jti);
+    const tokens = await this.authService.refreshTokens(
+      user.id,
+      user.jti,
+      user.family,
+    );
     this.setRefreshTokenCookie(res, tokens.refreshToken);
     return { accessToken: tokens.accessToken };
   }

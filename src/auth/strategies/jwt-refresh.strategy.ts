@@ -34,6 +34,7 @@ export class JwtRefreshStrategy extends PassportStrategy(
       email: payload.email,
       role: payload.role,
       jti: payload.jti,
+      family: payload.family,
     };
   }
 }

@@ -8,4 +8,9 @@ export interface JwtPayload {
 
 export interface JwtRefreshPayload extends JwtPayload {
   jti: string; // Token ID для хранения и проверки в Redis
+  /**
+   * AUTH-16: идентификатор цепочки ротаций. Создаётся при логине,
+   * сохраняется через refresh. Опционален: токены до внедрения его не имеют.
+   */
+  family?: string;
 }
