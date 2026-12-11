@@ -145,13 +145,13 @@ export class CaslAbilityFactory {
     return build({
       detectSubjectType: (item) => {
         if (!item || typeof item === 'string') {
-          return item as ExtractSubjectType<AppSubjects>;
+          return item;
         }
 
-        const obj = item as Record<string, any>;
+        const obj = item as Record<string, unknown>;
 
-        if (obj.__typename) {
-          return obj.__typename;
+        if (typeof obj.__typename === 'string') {
+          return obj.__typename as ExtractSubjectType<AppSubjects>;
         }
 
         // Детекция сущностей по характерным полям Prisma моделей
@@ -174,8 +174,8 @@ export class CaslAbilityFactory {
           return 'User';
         }
 
-        return (obj.constructor?.name ??
-          'all') as ExtractSubjectType<AppSubjects>;
+        const ctor = obj.constructor as { name?: string } | undefined;
+        return (ctor?.name ?? 'all') as ExtractSubjectType<AppSubjects>;
       },
     });
   }

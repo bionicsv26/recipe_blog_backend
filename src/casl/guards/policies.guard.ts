@@ -8,6 +8,7 @@ import { Reflector } from '@nestjs/core';
 import { CaslAbilityFactory, AppAbility } from '../casl-ability.factory';
 import { CHECK_POLICIES_KEY } from '../decorators/check-policies.decorator';
 import { PolicyHandler } from '../interfaces/policy-handler.interface';
+import type { CurrentUserData } from '../../common/decorators/current-user.decorator';
 
 @Injectable()
 export class PoliciesGuard implements CanActivate {
@@ -16,7 +17,7 @@ export class PoliciesGuard implements CanActivate {
     private caslAbilityFactory: CaslAbilityFactory,
   ) {}
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
+  canActivate(context: ExecutionContext): boolean {
     // getAllAndOverride проверяет метод, а если там пусто — берет политику уровня контроллера
     const policyHandlers =
       this.reflector.getAllAndOverride<PolicyHandler[]>(CHECK_POLICIES_KEY, [
@@ -28,7 +29,9 @@ export class PoliciesGuard implements CanActivate {
       return true;
     }
 
-    const { user } = context.switchToHttp().getRequest();
+    const { user } = context
+      .switchToHttp()
+      .getRequest<{ user?: CurrentUserData }>();
     if (!user) {
       throw new ForbiddenException('User is not authenticated');
     }

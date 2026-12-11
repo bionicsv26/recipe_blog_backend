@@ -3,7 +3,6 @@ import {
   Post,
   Body,
   UseGuards,
-  Req,
   Res,
   HttpCode,
   HttpStatus,
@@ -24,7 +23,10 @@ import type { CookieOptions, Response } from 'express';
 import { AuthService } from './auth.service';
 import { JwtRefreshGuard } from './guards/jwt-refresh.guard';
 import { ChangePasswordDto, LoginDto, RegisterDto } from './dto/auth.dto';
-import { CurrentUser } from '../common/decorators/current-user.decorator';
+import {
+  CurrentUser,
+  type RefreshUserData,
+} from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { Public } from '../common/decorators/public.decorator';
 import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
@@ -83,11 +85,11 @@ export class AuthController {
   @ApiUnauthorizedResponse({
     description: 'Недействительный или истекший refresh token',
   })
-  async refresh(@Req() req: any, @Res({ passthrough: true }) res: Response) {
-    const tokens = await this.authService.refreshTokens(
-      req.user.id,
-      req.user.jti,
-    );
+  async refresh(
+    @CurrentUser() user: RefreshUserData,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const tokens = await this.authService.refreshTokens(user.id, user.jti);
     this.setRefreshTokenCookie(res, tokens.refreshToken);
     return { accessToken: tokens.accessToken };
   }
@@ -101,8 +103,11 @@ export class AuthController {
   @ApiUnauthorizedResponse({
     description: 'Токен доступа отсутствует или недействителен',
   })
-  async logout(@Req() req: any, @Res({ passthrough: true }) res: Response) {
-    await this.authService.logout(req.user.id, req.user.jti);
+  async logout(
+    @CurrentUser() user: RefreshUserData,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    await this.authService.logout(user.id, user.jti);
     this.clearRefreshTokenCookie(res);
   }
 

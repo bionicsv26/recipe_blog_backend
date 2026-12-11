@@ -8,10 +8,18 @@ export interface CurrentUserData {
   jti?: string;
 }
 
+/**
+ * Пользователь из refresh-стратегии: `jti` гарантирован —
+ * JwtRefreshStrategy отклоняет токен без него.
+ */
+export interface RefreshUserData extends CurrentUserData {
+  jti: string;
+}
+
 export const CurrentUser = createParamDecorator(
   (data: keyof CurrentUserData | undefined, ctx: ExecutionContext) => {
-    const request = ctx.switchToHttp().getRequest();
-    const user = request.user as CurrentUserData;
+    const request = ctx.switchToHttp().getRequest<{ user?: CurrentUserData }>();
+    const user = request.user;
 
     return data ? user?.[data] : user;
   },

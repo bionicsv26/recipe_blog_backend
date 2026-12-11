@@ -4,6 +4,7 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { Request } from 'express';
 import { JwtRefreshPayload } from '../interfaces/jwt-payload.interface';
+import { CurrentUserData } from '../../common/decorators/current-user.decorator';
 
 @Injectable()
 export class JwtRefreshStrategy extends PassportStrategy(
@@ -13,7 +14,10 @@ export class JwtRefreshStrategy extends PassportStrategy(
   constructor(configService: ConfigService) {
     super({
       jwtFromRequest: ExtractJwt.fromExtractors([
-        (request: Request) => request?.cookies?.refreshToken || null,
+        (request: Request) => {
+          const cookies = request.cookies as Record<string, string> | undefined;
+          return cookies?.refreshToken ?? null;
+        },
         ExtractJwt.fromAuthHeaderAsBearerToken(),
       ]),
       ignoreExpiration: false,
@@ -21,7 +25,7 @@ export class JwtRefreshStrategy extends PassportStrategy(
     });
   }
 
-  async validate(payload: JwtRefreshPayload) {
+  validate(payload: JwtRefreshPayload): CurrentUserData {
     if (!payload.jti) {
       throw new UnauthorizedException('Malformed refresh token');
     }
