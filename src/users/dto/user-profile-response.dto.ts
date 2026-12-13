@@ -21,6 +21,7 @@ export class UserProfileDetailsDto {
   bio?: string;
 
   @ApiPropertyOptional({
+    type: String,
     example: 'https://s3.example.com/avatars/user1.webp',
     description: 'URL аватара',
     nullable: true,

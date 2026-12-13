@@ -30,6 +30,7 @@ import {
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { Public } from '../common/decorators/public.decorator';
 import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
+import { AuthTokensResponseDto } from './dto/auth-response.dto';
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -42,7 +43,9 @@ export class AuthController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Регистрация нового пользователя' })
   @ApiCreatedResponse({
-    description: 'Пользователь успешно зарегистрирован и возвращены токены',
+    type: AuthTokensResponseDto,
+    description:
+      'Пользователь зарегистрирован. Access-токен в теле, refresh — в httpOnly cookie',
   })
   @ApiBadRequestResponse({ description: 'Ошибка валидации входных данных' })
   @ApiConflictResponse({
@@ -51,7 +54,7 @@ export class AuthController {
   async register(
     @Body() dto: RegisterDto,
     @Res({ passthrough: true }) res: Response,
-  ) {
+  ): Promise<AuthTokensResponseDto> {
     const tokens = await this.authService.register(dto);
     this.setRefreshTokenCookie(res, tokens.refreshToken);
     return { accessToken: tokens.accessToken };
@@ -62,7 +65,11 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Авторизация и получение токенов доступа' })
-  @ApiOkResponse({ description: 'Успешная авторизация, выдана пара токенов' })
+  @ApiOkResponse({
+    type: AuthTokensResponseDto,
+    description:
+      'Успешная авторизация. Access-токен в теле, refresh — в httpOnly cookie',
+  })
   @ApiBadRequestResponse({
     description: 'Некорректный формат email или пароля',
   })
@@ -70,7 +77,7 @@ export class AuthController {
   async login(
     @Body() dto: LoginDto,
     @Res({ passthrough: true }) res: Response,
-  ) {
+  ): Promise<AuthTokensResponseDto> {
     const tokens = await this.authService.login(dto);
     this.setRefreshTokenCookie(res, tokens.refreshToken);
     return { accessToken: tokens.accessToken };
@@ -81,14 +88,18 @@ export class AuthController {
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Обновление пары токенов по refresh token' })
-  @ApiOkResponse({ description: 'Токены успешно обновлены' })
+  @ApiOkResponse({
+    type: AuthTokensResponseDto,
+    description:
+      'Пара обновлена. Access-токен в теле, новый refresh — в httpOnly cookie',
+  })
   @ApiUnauthorizedResponse({
     description: 'Недействительный или истекший refresh token',
   })
   async refresh(
     @CurrentUser() user: RefreshUserData,
     @Res({ passthrough: true }) res: Response,
-  ) {
+  ): Promise<AuthTokensResponseDto> {
     const tokens = await this.authService.refreshTokens(
       user.id,
       user.jti,
