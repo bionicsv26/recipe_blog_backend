@@ -40,6 +40,14 @@ import { PoliciesGuard } from '../casl/guards/policies.guard';
 import { CheckPolicies } from '../casl/decorators/check-policies.decorator';
 import { Action, AppAbility } from '../casl/casl-ability.factory';
 import { SimilarRecipesQueryDto } from './dto/similar-recipes-query.dto';
+import {
+  MyRecipeResponseDto,
+  RecipeDetailResponseDto,
+  RecipeListResponseDto,
+  RecipeSummaryResponseDto,
+  SimilarRecipeResponseDto,
+} from './dto/recipe-response.dto';
+import { MessageResponseDto } from '../common/dto/message-response.dto';
 
 @ApiTags('Recipes')
 @Controller('recipes')
@@ -59,6 +67,7 @@ export class RecipesController {
     summary: 'Каталог рецептов с пагинацией, фильтрацией и сортировкой',
   })
   @ApiOkResponse({
+    type: RecipeListResponseDto,
     description: 'Список опубликованных рецептов с метаданными пагинации',
   })
   async findAll(
@@ -79,7 +88,10 @@ export class RecipesController {
     summary:
       'Список рецептов текущего авторизованного автора (включая черновики)',
   })
-  @ApiOkResponse({ description: 'Список рецептов автора' })
+  @ApiOkResponse({
+    type: [MyRecipeResponseDto],
+    description: 'Список рецептов автора',
+  })
   @ApiUnauthorizedResponse({ description: 'Требуется авторизация' })
   async findMyRecipes(@CurrentUser() user: CurrentUserData) {
     return this.recipesService.findMyRecipes(user);
@@ -91,6 +103,7 @@ export class RecipesController {
     summary: 'Получение похожих рекомендаций к рецепту по категориям и тегам',
   })
   @ApiOkResponse({
+    type: [SimilarRecipeResponseDto],
     description: 'Список из 3-5 похожих опубликованных рецептов',
   })
   @ApiNotFoundResponse({ description: 'Исходный рецепт не найден' })
@@ -108,7 +121,10 @@ export class RecipesController {
   @Public()
   @Get(':slug')
   @ApiOperation({ summary: 'Получение детальной информации о рецепте по slug' })
-  @ApiOkResponse({ description: 'Детальные данные рецепта' })
+  @ApiOkResponse({
+    type: RecipeDetailResponseDto,
+    description: 'Детальные данные рецепта',
+  })
   @ApiNotFoundResponse({ description: 'Рецепт не найден' })
   @ApiForbiddenResponse({ description: 'Нет доступа к закрытому черновику' })
   async findBySlug(
@@ -140,7 +156,10 @@ export class RecipesController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Создание нового рецепта' })
-  @ApiCreatedResponse({ description: 'Рецепт успешно создан' })
+  @ApiCreatedResponse({
+    type: RecipeDetailResponseDto,
+    description: 'Рецепт успешно создан',
+  })
   @ApiBadRequestResponse({ description: 'Ошибка валидации структуры рецепта' })
   @ApiUnauthorizedResponse({ description: 'Требуется авторизация' })
   @ApiForbiddenResponse({
@@ -160,7 +179,10 @@ export class RecipesController {
   @ApiBearerAuth('JWT-auth')
   @Patch(':id')
   @ApiOperation({ summary: 'Редактирование рецепта' })
-  @ApiOkResponse({ description: 'Рецепт успешно обновлен' })
+  @ApiOkResponse({
+    type: RecipeDetailResponseDto,
+    description: 'Рецепт успешно обновлен',
+  })
   @ApiBadRequestResponse({ description: 'Некорректные данные обновления' })
   @ApiUnauthorizedResponse({ description: 'Требуется авторизация' })
   @ApiForbiddenResponse({
@@ -183,7 +205,10 @@ export class RecipesController {
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Удаление рецепта' })
-  @ApiOkResponse({ description: 'Рецепт успешно удален' })
+  @ApiOkResponse({
+    type: MessageResponseDto,
+    description: 'Рецепт успешно удален',
+  })
   @ApiUnauthorizedResponse({ description: 'Требуется авторизация' })
   @ApiForbiddenResponse({
     description: 'Удаление разрешено только автору или администратору',
