@@ -33,6 +33,11 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PoliciesGuard } from '../casl/guards/policies.guard';
 import { CheckPolicies } from '../casl/decorators/check-policies.decorator';
 import { Action, type AppAbility } from '../casl/casl-ability.factory';
+import {
+  CategoryResponseDto,
+  CategoryWithCountResponseDto,
+} from './dto/category-response.dto';
+import { MessageResponseDto } from '../common/dto/message-response.dto';
 
 @ApiTags('Categories')
 @Controller('categories')
@@ -42,7 +47,10 @@ export class CategoriesController {
   @Public()
   @Get()
   @ApiOperation({ summary: 'Получение списка всех категорий' })
-  @ApiOkResponse({ description: 'Список категорий с количеством рецептов' })
+  @ApiOkResponse({
+    type: [CategoryWithCountResponseDto],
+    description: 'Список категорий с количеством рецептов',
+  })
   async findAll() {
     return this.categoriesService.findAll();
   }
@@ -50,7 +58,10 @@ export class CategoriesController {
   @Public()
   @Get(':slug')
   @ApiOperation({ summary: 'Получение информации о категории по slug' })
-  @ApiOkResponse({ description: 'Информация о категории' })
+  @ApiOkResponse({
+    type: CategoryWithCountResponseDto,
+    description: 'Информация о категории',
+  })
   @ApiNotFoundResponse({ description: 'Категория не найдена' })
   async findBySlug(@Param('slug') slug: string) {
     return this.categoriesService.findBySlug(slug);
@@ -64,7 +75,10 @@ export class CategoriesController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Создание новой категории (Администратор)' })
-  @ApiCreatedResponse({ description: 'Категория успешно создана' })
+  @ApiCreatedResponse({
+    type: CategoryResponseDto,
+    description: 'Категория успешно создана',
+  })
   @ApiBadRequestResponse({ description: 'Ошибка валидации полей категории' })
   @ApiConflictResponse({
     description: 'Категория с таким именем или slug уже существует',
@@ -84,7 +98,10 @@ export class CategoriesController {
   )
   @Patch(':id')
   @ApiOperation({ summary: 'Редактирование категории по ID (Администратор)' })
-  @ApiOkResponse({ description: 'Категория успешно обновлена' })
+  @ApiOkResponse({
+    type: CategoryResponseDto,
+    description: 'Категория успешно обновлена',
+  })
   @ApiBadRequestResponse({ description: 'Некорректные параметры обновления' })
   @ApiNotFoundResponse({ description: 'Категория не найдена' })
   @ApiUnauthorizedResponse({ description: 'Требуется авторизация' })
@@ -106,7 +123,10 @@ export class CategoriesController {
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Удаление категории по ID (Администратор)' })
-  @ApiOkResponse({ description: 'Категория успешно удалена' })
+  @ApiOkResponse({
+    type: MessageResponseDto,
+    description: 'Категория успешно удалена',
+  })
   @ApiNotFoundResponse({ description: 'Категория не найдена' })
   @ApiUnauthorizedResponse({ description: 'Требуется авторизация' })
   @ApiForbiddenResponse({

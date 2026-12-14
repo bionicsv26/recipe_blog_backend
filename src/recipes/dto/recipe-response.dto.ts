@@ -1,5 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { UserRefSchema } from '../../common/dto/user-ref.dto';
+import { PaginationMetaSchema } from '../../common/dto/pagination-response.dto';
 
 /**
  * Decimal(3,2) и Decimal(10,2) сериализуются в JSON строкой ("5", "200.00").
@@ -11,18 +13,10 @@ const DecimalString = z.string().meta({
   example: '4.5',
 });
 
-export const AuthorProfileSchema = z.object({
-  id: z.string().uuid(),
-  profile: z
-    .object({
-      username: z.string(),
-      avatarUrl: z.string().nullable(),
-    })
-    .nullable(),
-});
+export const AuthorProfileSchema = UserRefSchema;
 
 export const CategoryRefSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   name: z.string(),
   slug: z.string(),
 });
@@ -46,7 +40,7 @@ export const RecipeCountSchema = z.object({
 });
 
 export const RecipeSummarySchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   title: z.string(),
   slug: z.string(),
   description: z.string().nullable(),
@@ -59,7 +53,7 @@ export const RecipeSummarySchema = z.object({
   averageRating: DecimalString,
   ratingsCount: z.number().int(),
   viewsCount: z.number().int(),
-  authorId: z.string().uuid(),
+  authorId: z.uuid(),
   createdAt: z.string().meta({ format: 'date-time' }),
   updatedAt: z.string().meta({ format: 'date-time' }),
   author: AuthorProfileSchema,
@@ -69,7 +63,7 @@ export const RecipeSummarySchema = z.object({
 });
 
 export const RecipeIngredientSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   name: z.string(),
   amount: DecimalString,
   unit: z.string(),
@@ -78,14 +72,14 @@ export const RecipeIngredientSchema = z.object({
 });
 
 export const RecipeStepSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   stepNumber: z.number().int(),
   instruction: z.string(),
   imageUrl: z.string().nullable(),
 });
 
 export const RecipeImageSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   url: z.string(),
   caption: z.string().nullable(),
   order: z.number().int(),
@@ -95,13 +89,6 @@ export const RecipeDetailSchema = RecipeSummarySchema.extend({
   ingredients: z.array(RecipeIngredientSchema),
   steps: z.array(RecipeStepSchema),
   images: z.array(RecipeImageSchema),
-});
-
-export const PaginationMetaSchema = z.object({
-  total: z.number().int(),
-  page: z.number().int(),
-  limit: z.number().int(),
-  totalPages: z.number().int(),
 });
 
 export const RecipeListResponseSchema = z.object({

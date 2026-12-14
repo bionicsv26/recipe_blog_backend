@@ -38,6 +38,11 @@ import { PoliciesGuard } from '../casl/guards/policies.guard';
 import { CheckPolicies } from '../casl/decorators/check-policies.decorator';
 import { Action, type AppAbility } from '../casl/casl-ability.factory';
 import { LimitQueryDto } from '../common/dto/limit-query.dto';
+import {
+  TagResponseDto,
+  TagWithCountResponseDto,
+} from './dto/tag-response.dto';
+import { MessageResponseDto } from '../common/dto/message-response.dto';
 
 @ApiTags('Tags')
 @Controller('tags')
@@ -48,6 +53,7 @@ export class TagsController {
   @Get()
   @ApiOperation({ summary: 'Поиск и автодополнение тегов' })
   @ApiOkResponse({
+    type: [TagWithCountResponseDto],
     description: 'Список тегов, удовлетворяющих условиям поиска',
   })
   async findAll(@Query() query: QueryTagsDto) {
@@ -57,7 +63,10 @@ export class TagsController {
   @Public()
   @Get('popular')
   @ApiOperation({ summary: 'Получение списка наиболее популярных тегов' })
-  @ApiOkResponse({ description: 'Список популярных тегов' })
+  @ApiOkResponse({
+    type: [TagWithCountResponseDto],
+    description: 'Список популярных тегов',
+  })
   async findPopular(@Query() query: LimitQueryDto) {
     return this.tagsService.findPopular(query.limit);
   }
@@ -68,7 +77,10 @@ export class TagsController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Создание нового тега (CHEF, MODERATOR, ADMIN)' })
-  @ApiCreatedResponse({ description: 'Тег успешно создан' })
+  @ApiCreatedResponse({
+    type: TagResponseDto,
+    description: 'Тег успешно создан',
+  })
   @ApiBadRequestResponse({ description: 'Ошибка валидации структуры тега' })
   @ApiUnauthorizedResponse({ description: 'Требуется авторизация' })
   @ApiForbiddenResponse({ description: 'Недостаточно прав для создания тега' })
@@ -87,7 +99,7 @@ export class TagsController {
   @CheckPolicies((ability: AppAbility) => ability.can(Action.Update, 'Tag'))
   @Patch(':id')
   @ApiOperation({ summary: 'Редактирование тега (MODERATOR, ADMIN)' })
-  @ApiOkResponse({ description: 'Тег успешно обновлен' })
+  @ApiOkResponse({ type: TagResponseDto, description: 'Тег успешно обновлен' })
   @ApiBadRequestResponse({ description: 'Некорректные параметры обновления' })
   @ApiUnauthorizedResponse({ description: 'Требуется авторизация' })
   @ApiForbiddenResponse({
@@ -108,7 +120,10 @@ export class TagsController {
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Удаление тега (MODERATOR, ADMIN)' })
-  @ApiOkResponse({ description: 'Тег успешно удален' })
+  @ApiOkResponse({
+    type: MessageResponseDto,
+    description: 'Тег успешно удален',
+  })
   @ApiUnauthorizedResponse({ description: 'Требуется авторизация' })
   @ApiForbiddenResponse({ description: 'Недостаточно прав для удаления тега' })
   @ApiNotFoundResponse({ description: 'Тег не найден' })
