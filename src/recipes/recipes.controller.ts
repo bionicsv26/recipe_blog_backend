@@ -44,7 +44,6 @@ import {
   MyRecipeResponseDto,
   RecipeDetailResponseDto,
   RecipeListResponseDto,
-  RecipeSummaryResponseDto,
   SimilarRecipeResponseDto,
 } from './dto/recipe-response.dto';
 import { MessageResponseDto } from '../common/dto/message-response.dto';

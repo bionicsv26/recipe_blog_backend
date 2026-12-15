@@ -146,9 +146,6 @@ export const SimilarRecipeSchema = RecipeSummarySchema.pick({
   tags: z.array(RecipeTagLinkSchema),
 });
 
-export class RecipeSummaryResponseDto extends createZodDto(
-  RecipeSummarySchema,
-) {}
 export class RecipeDetailResponseDto extends createZodDto(RecipeDetailSchema) {}
 export class RecipeListResponseDto extends createZodDto(
   RecipeListResponseSchema,
