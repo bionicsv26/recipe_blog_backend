@@ -66,6 +66,8 @@ model Recipe {
   // Кулинарные метрики
   prepTime    Int?       @map("prep_time") // время подготовки (в минутах)
   cookTime    Int        @map("cook_time") // время готовки (в минутах)
+  // Денормализовано для фильтра maxTime: COALESCE(prepTime,0) + cookTime
+  totalTime   Int        @default(0) @map("total_time")
   servings    Int        @default(1) // количество порций
   difficulty  Difficulty @default(MEDIUM)
   isPublished Boolean    @default(false) @map("is_published")
@@ -93,6 +95,7 @@ model Recipe {
   @@index([authorId])
   @@index([isPublished])
   @@index([viewsCount(sort: Desc)])
+  @@index([totalTime])
   @@map("recipes")
 }
 
