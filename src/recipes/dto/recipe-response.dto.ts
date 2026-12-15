@@ -8,9 +8,9 @@ import { PaginationMetaSchema } from '../../common/dto/pagination-response.dto';
  * Описываем фактический контракт. При переходе на нормализацию в число
  * заменить DecimalString на z.number() и перегенерировать типы.
  */
-const DecimalString = z.string().meta({
-  description: 'Десятичное значение в виде строки (Prisma Decimal)',
-  example: '4.5',
+const DecimalNumber = z.number().meta({
+  description: 'Десятичное значение',
+  example: 4.5,
 });
 
 export const AuthorProfileSchema = UserRefSchema;
@@ -50,7 +50,7 @@ export const RecipeSummarySchema = z.object({
   servings: z.number().int(),
   difficulty: z.enum(['EASY', 'MEDIUM', 'HARD']),
   isPublished: z.boolean(),
-  averageRating: DecimalString,
+  averageRating: DecimalNumber,
   ratingsCount: z.number().int(),
   viewsCount: z.number().int(),
   authorId: z.uuid(),
@@ -65,7 +65,7 @@ export const RecipeSummarySchema = z.object({
 export const RecipeIngredientSchema = z.object({
   id: z.uuid(),
   name: z.string(),
-  amount: DecimalString,
+  amount: DecimalNumber,
   unit: z.string(),
   note: z.string().nullable(),
   order: z.number().int(),

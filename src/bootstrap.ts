@@ -3,6 +3,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { ZodValidationPipe } from 'nestjs-zod';
+import { DecimalToNumberInterceptor } from './common/interceptors/decimal-to-number.interceptor';
 
 export function configureApp(app: NestExpressApplication): void {
   const config = app.get(ConfigService);
@@ -27,6 +28,7 @@ export function configureApp(app: NestExpressApplication): void {
 
   app.use(cookieParser());
   app.useGlobalPipes(new ZodValidationPipe());
+  app.useGlobalInterceptors(new DecimalToNumberInterceptor());
 
   const origins = config
     .get<string>('CORS_ORIGINS', 'http://localhost:5173')
