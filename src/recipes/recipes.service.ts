@@ -245,6 +245,8 @@ export class RecipesService {
       ingredient,
       categorySlug,
       tagSlug,
+      tagSlugs,
+      maxTime,
       sortBy,
       sortOrder,
     } = query;
@@ -279,6 +281,18 @@ export class RecipesService {
           some: { tag: { slug: tagSlug } },
         },
       }),
+      // tagSlug сохранён для совместимости; объединяем с массивом и дедуплицируем
+      ...(() => {
+        const slugs = Array.from(
+          new Set([...(tagSlug ? [tagSlug] : []), ...(tagSlugs ?? [])]),
+        );
+        return slugs.length
+          ? {
+              AND: slugs.map((slug) => ({ tags: { some: { tag: { slug } } } })),
+            }
+          : {};
+      })(),
+      ...(maxTime !== undefined && { totalTime: { lte: maxTime } }),
     };
 
     const orderBy = this.buildOrderBy(sortBy, sortOrder);
@@ -449,6 +463,12 @@ export class RecipesService {
         }
       }
 
+      const nextPrepTime =
+        dto.prepTime !== undefined ? dto.prepTime : recipe.prepTime;
+      const nextCookTime =
+        dto.cookTime !== undefined ? dto.cookTime : recipe.cookTime;
+      const nextTotalTime = (nextPrepTime ?? 0) + nextCookTime;
+
       // REC-02: slug не регенерируется при update — URL стабилен.
       return tx.recipe.update({
         where: { id },
@@ -458,6 +478,7 @@ export class RecipesService {
           coverImageUrl: dto.coverImageUrl,
           prepTime: dto.prepTime,
           cookTime: dto.cookTime,
+          totalTime: nextTotalTime,
           servings: dto.servings,
           difficulty: dto.difficulty,
           isPublished: dto.isPublished,
