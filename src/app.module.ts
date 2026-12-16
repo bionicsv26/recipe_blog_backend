@@ -26,6 +26,7 @@ import { MediaModule } from './media/media.module';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
 import { RedisService } from './redis/redis.service';
 import { RedisThrottlerStorage } from './throttler/redis-throttler.storage';
+import { AdminModule } from './admin/admin.module';
 
 @Module({
   imports: [
@@ -75,6 +76,7 @@ import { RedisThrottlerStorage } from './throttler/redis-throttler.storage';
     HealthModule,
     UsersModule,
     MediaModule,
+    AdminModule,
   ],
   controllers: [AppController],
   providers: [
