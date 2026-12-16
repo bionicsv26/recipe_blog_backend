@@ -32,7 +32,8 @@ async function main() {
         create: {
           username: 'admin',
           bio: 'Главный редактор кулинарного портала',
-          avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
+          avatarUrl:
+            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
         },
       },
     },
@@ -43,12 +44,13 @@ async function main() {
     data: {
       email: 'chef@recipeblog.dev',
       passwordHash,
-      role: Role.USER,
+      role: Role.CHEF,
       profile: {
         create: {
           username: 'chef_mario',
           bio: 'Шеф-повар с 10-летним стажем. Люблю классическую итальянскую кухню.',
-          avatarUrl: 'https://images.unsplash.com/photo-1577219491135-ce391730fb2c?w=150',
+          avatarUrl:
+            'https://images.unsplash.com/photo-1577219491135-ce391730fb2c?w=150',
         },
       },
     },
@@ -64,11 +66,32 @@ async function main() {
         create: {
           username: 'anna_foodie',
           bio: 'Любитель готовить дома и пробовать новые десерты.',
-          avatarUrl: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150',
+          avatarUrl:
+            'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150',
         },
       },
     },
   });
+
+  // 4. Модератор
+  const moderator = await prisma.user.upsert({
+    where: { email: 'moderator@recipeblog.dev' },
+    update: { passwordHash, role: Role.MODERATOR },
+    create: {
+      email: 'moderator@recipeblog.dev',
+      passwordHash,
+      role: Role.MODERATOR,
+      profile: {
+        create: {
+          username: 'Модератор',
+          firstName: 'Мод',
+          lastName: 'Ератор',
+          avatarUrl: 'https://i.pravatar.cc/150?u=moderator',
+        },
+      },
+    },
+  });
+  console.log(`✅ Модератор: ${moderator.email} / Password123`);
 
   console.log('📂 Создание категорий...');
   const categories = await Promise.all([
@@ -110,8 +133,10 @@ async function main() {
     data: {
       title: 'Классическая Римская Карбонара',
       slug: 'klassicheskaya-rimskaya-karbonara',
-      description: 'Аутентичный рецепт без сливок: только гуанчиале, желтки и сыр Пекорино Романо.',
-      coverImageUrl: 'https://images.unsplash.com/photo-1612874742237-6526221588e3?w=800',
+      description:
+        'Аутентичный рецепт без сливок: только гуанчиале, желтки и сыр Пекорино Романо.',
+      coverImageUrl:
+        'https://images.unsplash.com/photo-1612874742237-6526221588e3?w=800',
       prepTime: 10,
       cookTime: 15,
       servings: 2,
@@ -123,33 +148,43 @@ async function main() {
         create: [{ categoryId: categories[0].id }],
       },
       tags: {
-        create: [
-          { tagId: tags[0].id },
-          { tagId: tags[1].id },
-        ],
+        create: [{ tagId: tags[0].id }, { tagId: tags[1].id }],
       },
       ingredients: {
         create: [
           { name: 'Спагетти', amount: '200', unit: 'г', order: 1 },
-          { name: 'Гуанчиале (или панчетта)', amount: '100', unit: 'г', order: 2 },
+          {
+            name: 'Гуанчиале (или панчетта)',
+            amount: '100',
+            unit: 'г',
+            order: 2,
+          },
           { name: 'Яичные желтки', amount: '3', unit: 'шт', order: 3 },
           { name: 'Сыр Пекорино Романо', amount: '50', unit: 'г', order: 4 },
-          { name: 'Свежемолотый черный перец', amount: '1', unit: 'ч. л.', order: 5 },
+          {
+            name: 'Свежемолотый черный перец',
+            amount: '1',
+            unit: 'ч. л.',
+            order: 5,
+          },
         ],
       },
       steps: {
         create: [
           {
             stepNumber: 1,
-            instruction: 'В глубокой миске взбейте желтки с тертым сыром Пекорино и щедрой порцией черного перца.',
+            instruction:
+              'В глубокой миске взбейте желтки с тертым сыром Пекорино и щедрой порцией черного перца.',
           },
           {
             stepNumber: 2,
-            instruction: 'Нарежьте гуанчиале брусочками и обжарьте на среднем огне до хрустящей корочки. Снимите сковороду с огня.',
+            instruction:
+              'Нарежьте гуанчиале брусочками и обжарьте на среднем огне до хрустящей корочки. Снимите сковороду с огня.',
           },
           {
             stepNumber: 3,
-            instruction: 'Отварите спагетти в подсоленной воде до состояния al dente. Переложите пасту к мясу, затем вмешайте яичную смесь с небольшим количеством воды от варки.',
+            instruction:
+              'Отварите спагетти в подсоленной воде до состояния al dente. Переложите пасту к мясу, затем вмешайте яичную смесь с небольшим количеством воды от варки.',
           },
         ],
       },
@@ -161,8 +196,10 @@ async function main() {
     data: {
       title: 'Нежный домашний Тирамису',
       slug: 'nezhnyy-domashniy-tiramisu',
-      description: 'Воздушный кофейный десерт с маскарпоне и печеньем савоярди.',
-      coverImageUrl: 'https://images.unsplash.com/photo-1571877227200-a0d98ea607e9?w=800',
+      description:
+        'Воздушный кофейный десерт с маскарпоне и печеньем савоярди.',
+      coverImageUrl:
+        'https://images.unsplash.com/photo-1571877227200-a0d98ea607e9?w=800',
       prepTime: 25,
       cookTime: 0,
       servings: 6,
@@ -174,16 +211,18 @@ async function main() {
         create: [{ categoryId: categories[1].id }],
       },
       tags: {
-        create: [
-          { tagId: tags[0].id },
-          { tagId: tags[3].id },
-        ],
+        create: [{ tagId: tags[0].id }, { tagId: tags[3].id }],
       },
       ingredients: {
         create: [
           { name: 'Маскарпоне', amount: '500', unit: 'г', order: 1 },
           { name: 'Печенье Савоярди', amount: '200', unit: 'г', order: 2 },
-          { name: 'Свежесваренный эспрессо', amount: '250', unit: 'мл', order: 3 },
+          {
+            name: 'Свежесваренный эспрессо',
+            amount: '250',
+            unit: 'мл',
+            order: 3,
+          },
           { name: 'Куриные яйца', amount: '4', unit: 'шт', order: 4 },
           { name: 'Сахарная пудра', amount: '100', unit: 'г', order: 5 },
           { name: 'Какао-порошок', amount: '2', unit: 'ст. л.', order: 6 },
@@ -193,15 +232,18 @@ async function main() {
         create: [
           {
             stepNumber: 1,
-            instruction: 'Взбейте желтки с сахарной пудрой, добавьте маскарпоне, затем аккуратно введите взбитые белки.',
+            instruction:
+              'Взбейте желтки с сахарной пудрой, добавьте маскарпоне, затем аккуратно введите взбитые белки.',
           },
           {
             stepNumber: 2,
-            instruction: 'Быстро обмакивайте савоярди в кофе и выкладывайте слоями в форму, чередуя с кремом.',
+            instruction:
+              'Быстро обмакивайте савоярди в кофе и выкладывайте слоями в форму, чередуя с кремом.',
           },
           {
             stepNumber: 3,
-            instruction: 'Уберите десерт в холодильник минимум на 4 часа. Перед подачей щедро посыпьте какао-порошком.',
+            instruction:
+              'Уберите десерт в холодильник минимум на 4 часа. Перед подачей щедро посыпьте какао-порошком.',
           },
         ],
       },
@@ -213,7 +255,8 @@ async function main() {
   await prisma.review.create({
     data: {
       rating: 5,
-      comment: 'Получилось идеально с первого раза! Главное — не перегреть желтки на сковороде.',
+      comment:
+        'Получилось идеально с первого раза! Главное — не перегреть желтки на сковороде.',
       userId: regularUser.id,
       recipeId: carbonara.id,
       images: {
