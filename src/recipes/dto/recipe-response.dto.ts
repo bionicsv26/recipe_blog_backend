@@ -4,9 +4,9 @@ import { UserRefSchema } from '../../common/dto/user-ref.dto';
 import { PaginationMetaSchema } from '../../common/dto/pagination-response.dto';
 
 /**
- * Decimal(3,2) и Decimal(10,2) сериализуются в JSON строкой ("5", "200.00").
- * Описываем фактический контракт. При переходе на нормализацию в число
- * заменить DecimalString на z.number() и перегенерировать типы.
+ * Decimal(3,2) и Decimal(10,2) приходят в JSON числами — проверено на
+ * /recipes (averageRating) и /recipes/:slug (amount). Контракт описывает
+ * фактический ответ, а не тип Prisma.
  */
 const DecimalNumber = z.number().meta({
   description: 'Десятичное значение',
@@ -14,6 +14,18 @@ const DecimalNumber = z.number().meta({
 });
 
 export const AuthorProfileSchema = UserRefSchema;
+
+/**
+ * Автор на детальной странице: сервис выбирает bio внутри profile.
+ * В списке bio не выбирается, поэтому RecipeSummarySchema остаётся на
+ * AuthorProfileSchema — объявлять там bio значило бы соврать в контракте.
+ */
+export const RecipeAuthorSchema = UserRefSchema.extend({
+  profile: UserRefSchema.shape.profile
+    .unwrap()
+    .extend({ bio: z.string().nullable() })
+    .nullable(),
+});
 
 export const CategoryRefSchema = z.object({
   id: z.uuid(),
@@ -86,6 +98,7 @@ export const RecipeImageSchema = z.object({
 });
 
 export const RecipeDetailSchema = RecipeSummarySchema.extend({
+  author: RecipeAuthorSchema,
   ingredients: z.array(RecipeIngredientSchema),
   steps: z.array(RecipeStepSchema),
   images: z.array(RecipeImageSchema),
