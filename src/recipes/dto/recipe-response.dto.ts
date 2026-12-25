@@ -25,6 +25,10 @@ export const RecipeAuthorSchema = UserRefSchema.extend({
     .unwrap()
     .extend({ bio: z.string().nullable() })
     .nullable(),
+  recipesCount: z.number().int().meta({
+    description: 'Число опубликованных рецептов автора',
+    example: 12,
+  }),
 });
 
 export const CategoryRefSchema = z.object({

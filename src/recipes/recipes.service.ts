@@ -355,6 +355,7 @@ export class RecipesService {
           select: {
             id: true,
             profile: { select: { username: true, avatarUrl: true, bio: true } },
+            _count: { select: { recipes: { where: { isPublished: true } } } },
           },
         },
       },
@@ -374,7 +375,12 @@ export class RecipesService {
       }
     }
 
-    return recipe;
+    // _count — внутренняя форма Prisma, в контракт уходит плоский recipesCount.
+    const { _count, ...author } = recipe.author;
+    return {
+      ...recipe,
+      author: { ...author, recipesCount: _count.recipes },
+    };
   }
 
   async update(id: string, dto: UpdateRecipeDto, user: CurrentUserData) {
