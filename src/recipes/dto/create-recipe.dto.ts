@@ -123,7 +123,7 @@ export const RecipeFields = z.object({
         .min(2, { message: 'Тег должен содержать минимум 2 символа' })
         .max(30, { message: 'Тег не должен превышать 30 символов' }),
     )
-    .max(15, { message: 'Максимум 15 тегов' })
+    .max(6, { message: 'Максимум 6 тегов' })
     .refine((tags) => new Set(tags).size === tags.length, {
       message: 'Теги не должны повторяться',
     }),
