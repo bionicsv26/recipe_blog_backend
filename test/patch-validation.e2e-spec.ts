@@ -35,7 +35,7 @@ describe('PATCH/DELETE · валидация', () => {
     adminToken = (await loginAs(app, admin.email)).accessToken;
 
     const tag = await prisma.tag.create({
-      data: { name: 'Суп', slug: 'sup' },
+      data: { name: 'Суп', normalizedName: 'суп', slug: 'sup' },
     });
     const category = await prisma.category.create({
       data: { name: 'Супы', slug: 'supy' },
