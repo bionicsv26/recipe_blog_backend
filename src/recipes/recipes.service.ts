@@ -398,12 +398,14 @@ export class RecipesService {
     }
 
     if (!recipe.isPublished) {
-      if (!currentUser) {
+      const ability = currentUser
+        ? this.caslAbilityFactory.createForUser(currentUser)
+        : null;
+
+      // 404, а не 403: 403 выдавал бы существование чужого черновика
+      // и позволял перебором slug находить неопубликованные рецепты.
+      if (!ability || !ability.can(Action.Read, subject('Recipe', recipe))) {
         throw new NotFoundException(`Recipe with slug "${slug}" not found`);
-      }
-      const ability = this.caslAbilityFactory.createForUser(currentUser);
-      if (!ability.can(Action.Read, subject('Recipe', recipe))) {
-        throw new ForbiddenException('You cannot access this draft recipe');
       }
     }
 

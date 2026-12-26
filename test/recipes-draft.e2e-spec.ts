@@ -18,10 +18,7 @@ describe('REC-01 · доступ автора к своему черновику
     await resetState(app);
   });
 
-  // ОЖИДАЕТСЯ ПАДАЮЩИМ до PR8.
-  // @Public() + глобальный JwtAuthGuard → req.user не заполняется → 404.
-  // После фикса it.failing начнёт ПАДАТЬ — переключить на it.
-  it.failing('автор открывает свой черновик по slug → 200', async () => {
+  it('автор открывает свой черновик по slug → 200', async () => {
     const chef = await createUser(app, { role: Role.CHEF });
     const { accessToken } = await loginAs(app, chef.email);
     const draft = await createRecipe(app, {
@@ -37,7 +34,7 @@ describe('REC-01 · доступ автора к своему черновику
     expect(res.body.id).toBe(draft.id);
   });
 
-  it.failing('ADMIN открывает чужой черновик по slug → 200', async () => {
+  it('ADMIN открывает чужой черновик по slug → 200', async () => {
     const chef = await createUser(app, { role: Role.CHEF });
     const admin = await createUser(app, { role: Role.ADMIN });
     const { accessToken } = await loginAs(app, admin.email);

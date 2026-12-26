@@ -124,8 +124,9 @@ export class RecipesController {
     type: RecipeDetailResponseDto,
     description: 'Детальные данные рецепта',
   })
-  @ApiNotFoundResponse({ description: 'Рецепт не найден' })
-  @ApiForbiddenResponse({ description: 'Нет доступа к закрытому черновику' })
+  @ApiNotFoundResponse({
+    description: 'Рецепт не найден или черновик недоступен',
+  })
   async findBySlug(
     @Param('slug') slug: string,
     @Req() req: Request,
