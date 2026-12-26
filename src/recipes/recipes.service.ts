@@ -61,34 +61,66 @@ export class RecipesService {
   }
 
   /**
-   * Создание тегов или получение существующих id
+   * Создание тегов или получение существующих id.
+   *
+   * Ключ — normalizedName: slug у тегов сида семантический и из имени
+   * не выводится, поэтому поиск по slug терял их и плодил дубли.
+   * Право Create Tag проверяется только для отсутствующих тегов.
    */
   private async resolveTagIds(
     tx: Prisma.TransactionClient,
     tagNames: string[],
+    user: CurrentUserData,
   ): Promise<string[]> {
     if (!tagNames || tagNames.length === 0) return [];
 
-    // REC-05: дедупликация по slug, а не по имени.
-    // Slug считаем один раз — повторный вызов на том же имени не нужен.
-    const bySlug = new Map<string, string>();
+    const byKey = new Map<string, string>();
     for (const name of tagNames) {
-      const slug = ensureSlug(name, 'tag');
-      if (!bySlug.has(slug)) {
-        bySlug.set(slug, name);
+      const key = name.trim().toLowerCase();
+      if (!byKey.has(key)) {
+        byKey.set(key, name);
+      }
+    }
+
+    const keys = [...byKey.keys()];
+
+    const existing = await tx.tag.findMany({
+      where: { normalizedName: { in: keys } },
+      select: { id: true, normalizedName: true },
+    });
+    const idByKey = new Map(
+      existing.map((tag) => [tag.normalizedName, tag.id]),
+    );
+
+    const missing = keys.filter((key) => !idByKey.has(key));
+
+    if (missing.length > 0) {
+      const ability = this.caslAbilityFactory.createForUser(user);
+      if (ability.cannot(Action.Create, 'Tag')) {
+        const list = missing.map((key) => byKey.get(key) ?? key).join(', ');
+        throw new ForbiddenException(
+          `Недостаточно прав для создания тегов: ${list}`,
+        );
+      }
+
+      // upsert, а не create: между findMany и записью параллельный запрос
+      // мог уже вставить то же нормализованное имя.
+      for (const key of missing) {
+        const name = byKey.get(key) ?? key;
+        const tag = await tx.tag.upsert({
+          where: { normalizedName: key },
+          create: { name, normalizedName: key, slug: ensureSlug(name, 'tag') },
+          update: {},
+        });
+        idByKey.set(key, tag.id);
       }
     }
 
     const tagIds: string[] = [];
-    for (const [slug, name] of bySlug) {
-      const tag = await tx.tag.upsert({
-        where: { slug },
-        create: { name, slug },
-        update: {},
-      });
-      tagIds.push(tag.id);
+    for (const key of keys) {
+      const id = idByKey.get(key);
+      if (id) tagIds.push(id);
     }
-
     return tagIds;
   }
 
@@ -153,7 +185,7 @@ export class RecipesService {
     return this.withSlugRetry(() =>
       this.prisma.$transaction(async (tx) => {
         const slug = await this.generateUniqueSlug(tx, dto.title);
-        const tagIds = await this.resolveTagIds(tx, dto.tags);
+        const tagIds = await this.resolveTagIds(tx, dto.tags, user);
 
         return tx.recipe.create({
           data: {
@@ -457,7 +489,7 @@ export class RecipesService {
 
       // Обновление тегов
       if (dto.tags) {
-        const tagIds = await this.resolveTagIds(tx, dto.tags);
+        const tagIds = await this.resolveTagIds(tx, dto.tags, user);
         await tx.recipeTag.deleteMany({ where: { recipeId: id } });
         if (tagIds.length > 0) {
           await tx.recipeTag.createMany({

@@ -120,10 +120,34 @@ async function main() {
 
   console.log('🏷️ Создание тегов...');
   const tags = await Promise.all([
-    prisma.tag.create({ data: { name: 'Итальянская кухня', slug: 'italian' } }),
-    prisma.tag.create({ data: { name: 'Быстрый ужин', slug: 'quick-dinner' } }),
-    prisma.tag.create({ data: { name: 'Вегетарианское', slug: 'vegetarian' } }),
-    prisma.tag.create({ data: { name: 'Праздничный стол', slug: 'holiday' } }),
+    prisma.tag.create({
+      data: {
+        name: 'Итальянская кухня',
+        normalizedName: 'итальянская кухня',
+        slug: 'italian',
+      },
+    }),
+    prisma.tag.create({
+      data: {
+        name: 'Быстрый ужин',
+        normalizedName: 'быстрый ужин',
+        slug: 'quick-dinner',
+      },
+    }),
+    prisma.tag.create({
+      data: {
+        name: 'Вегетарианское',
+        normalizedName: 'вегетарианское',
+        slug: 'vegetarian',
+      },
+    }),
+    prisma.tag.create({
+      data: {
+        name: 'Праздничный стол',
+        normalizedName: 'праздничный стол',
+        slug: 'holiday',
+      },
+    }),
   ]);
 
   console.log('🍳 Создание рецептов...');

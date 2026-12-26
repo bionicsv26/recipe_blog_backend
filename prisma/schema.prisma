@@ -186,9 +186,10 @@ model RecipeCategory {
 
 // Теги для быстрой фильтрации
 model Tag {
-  id   String @id @default(uuid())
-  name String @unique
-  slug String @unique
+  id             String @id @default(uuid())
+  name           String @unique
+  normalizedName String @unique @map("normalized_name")
+  slug           String @unique
 
   recipes RecipeTag[]
 

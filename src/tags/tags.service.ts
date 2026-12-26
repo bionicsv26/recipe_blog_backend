@@ -84,8 +84,10 @@ export class TagsService {
     }
 
     const slug = ensureSlug(dto.name, 'tag');
+    const normalizedName = dto.name.trim().toLowerCase();
+
     const existing = await this.prisma.tag.findFirst({
-      where: { OR: [{ name: dto.name }, { slug }] },
+      where: { OR: [{ normalizedName }, { slug }] },
     });
 
     if (existing) {
@@ -94,7 +96,7 @@ export class TagsService {
 
     try {
       return await this.prisma.tag.create({
-        data: { name: dto.name, slug },
+        data: { name: dto.name, normalizedName, slug },
       });
     } catch (error) {
       throw this.mapConflict(error);
