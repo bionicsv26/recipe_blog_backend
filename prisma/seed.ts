@@ -1124,6 +1124,7 @@ async function main() {
           r.coverImageUrl ?? `https://picsum.photos/seed/${r.slug}/800/600`,
         prepTime: r.prepTime,
         cookTime: r.cookTime,
+        totalTime: r.prepTime + r.cookTime,
         servings: r.servings,
         difficulty: r.difficulty,
         isPublished: published,

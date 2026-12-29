@@ -195,6 +195,7 @@ export class RecipesService {
             coverImageUrl: dto.coverImageUrl,
             prepTime: dto.prepTime,
             cookTime: dto.cookTime,
+            totalTime: this.computeTotalTime(dto.prepTime, dto.cookTime),
             servings: dto.servings,
             difficulty: dto.difficulty,
             isPublished: dto.isPublished,
@@ -252,19 +253,35 @@ export class RecipesService {
       case RecipeSortBy.RATING:
         return [
           { averageRating: sortOrder },
-          { ratingsCount: 'desc' }, // tie-breaker: при равном рейтинге выше тот, где больше оценок
+          { ratingsCount: 'desc' }, // при равном рейтинге выше тот, где больше оценок
+          { createdAt: 'desc' },
         ];
       case RecipeSortBy.POPULAR:
+        // Подпись обещает просмотры; favoritedBy._count давал произвольный
+        // порядок, потому что у большинства рецептов закладок нет.
         return [
-          { favoritedBy: { _count: sortOrder } },
-          { ratingsCount: sortOrder },
+          { viewsCount: sortOrder },
+          { averageRating: 'desc' },
+          { createdAt: 'desc' },
         ];
       case RecipeSortBy.COOK_TIME:
-        return [{ cookTime: sortOrder }];
+        // totalTime = prepTime + cookTime: маринование входит в время блюда.
+        return [
+          { totalTime: sortOrder },
+          { cookTime: sortOrder },
+          { createdAt: 'desc' },
+        ];
       case RecipeSortBy.CREATED_AT:
       default:
         return [{ createdAt: sortOrder }];
     }
+  }
+
+  private computeTotalTime(
+    prepTime: number | null | undefined,
+    cookTime: number,
+  ): number {
+    return (prepTime ?? 0) + cookTime;
   }
 
   async findAll(query: QueryRecipeDto, _currentUser?: CurrentUserData) {
