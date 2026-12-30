@@ -11,6 +11,9 @@ const AdminQuerySchema = z.object({
   ),
   createdFrom: z.preprocess(emptyToUndefined, z.iso.date().optional()),
   createdTo: z.preprocess(emptyToUndefined, z.iso.date().optional()),
+  // getTimezoneOffset() клиента: UTC минус локальное, для Москвы -180.
+  // Без него календарный день трактуется в UTC и сдвигается на границе суток.
+  tzOffset: z.coerce.number().int().min(-840).max(840).default(0),
   status: z.preprocess(
     emptyToUndefined,
     z.enum(['all', 'published', 'drafts']).default('all'),

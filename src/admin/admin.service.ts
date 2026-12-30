@@ -9,30 +9,40 @@ export class AdminService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Календарный день трактуется в UTC. Полуоткрытый интервал [from, to+1)
-   * включает конец диапазона целиком, без границы 23:59:59.999.
+   * Полночь календарного дня в поясе клиента, выраженная в UTC.
+   * Смещение применяется после сдвига даты, а не прибавлением 24 часов:
+   * при переходе на летнее время сутки не равны 86400000 мс.
+   */
+  private dayBoundary(date: string, tzOffset: number, addDays = 0): Date {
+    const base = new Date(`${date}T00:00:00.000Z`);
+    base.setUTCDate(base.getUTCDate() + addDays);
+    return new Date(base.getTime() + tzOffset * 60_000);
+  }
+
+  /**
+   * Полуоткрытый интервал [начало дня from, начало следующего дня после to):
+   * конец диапазона включён целиком, без границы 23:59:59.999.
    */
   private buildCreatedAtFilter(
-    createdFrom?: string,
-    createdTo?: string,
+    createdFrom: string | undefined,
+    createdTo: string | undefined,
+    tzOffset: number,
   ): Prisma.DateTimeFilter | undefined {
     if (!createdFrom && !createdTo) return undefined;
 
-    let createdBefore: Date | undefined;
-    if (createdTo) {
-      createdBefore = new Date(`${createdTo}T00:00:00.000Z`);
-      createdBefore.setUTCDate(createdBefore.getUTCDate() + 1);
-    }
-
     return {
-      ...(createdFrom && { gte: new Date(`${createdFrom}T00:00:00.000Z`) }),
-      ...(createdBefore && { lt: createdBefore }),
+      ...(createdFrom && { gte: this.dayBoundary(createdFrom, tzOffset) }),
+      ...(createdTo && { lt: this.dayBoundary(createdTo, tzOffset, 1) }),
     };
   }
 
   private buildRecipeWhere(query: AdminQueryDto): Prisma.RecipeWhereInput {
-    const { authorId, createdFrom, createdTo, status } = query;
-    const createdAt = this.buildCreatedAtFilter(createdFrom, createdTo);
+    const { authorId, createdFrom, createdTo, tzOffset, status } = query;
+    const createdAt = this.buildCreatedAtFilter(
+      createdFrom,
+      createdTo,
+      tzOffset,
+    );
 
     return {
       ...(status !== 'all' && { isPublished: status === 'published' }),
@@ -46,9 +56,13 @@ export class AdminService {
    * смысл поля задаётся сущностью.
    */
   private buildReviewWhere(query: AdminQueryDto): Prisma.ReviewWhereInput {
-    const { search, authorId, createdFrom, createdTo } = query;
+    const { search, authorId, createdFrom, createdTo, tzOffset } = query;
     const term = search ? escapeLike(search) : undefined;
-    const createdAt = this.buildCreatedAtFilter(createdFrom, createdTo);
+    const createdAt = this.buildCreatedAtFilter(
+      createdFrom,
+      createdTo,
+      tzOffset,
+    );
 
     return {
       ...(authorId && { userId: authorId }),
