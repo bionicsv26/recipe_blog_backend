@@ -1,7 +1,18 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { emptyToUndefined } from '../../common/utils/query-preprocess.util';
 
 const AdminQuerySchema = z.object({
+  authorId: z.preprocess(
+    emptyToUndefined,
+    z.uuid({ message: 'Invalid author UUID' }).optional(),
+  ),
+  createdFrom: z.preprocess(emptyToUndefined, z.iso.date().optional()),
+  createdTo: z.preprocess(emptyToUndefined, z.iso.date().optional()),
+  status: z.preprocess(
+    emptyToUndefined,
+    z.enum(['all', 'published', 'drafts']).default('all'),
+  ),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(15),
 });

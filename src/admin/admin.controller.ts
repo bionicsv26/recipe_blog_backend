@@ -11,6 +11,7 @@ import { AdminService } from './admin.service';
 import { AdminQueryDto } from './dto/admin-query.dto';
 import { AdminRecipeListResponseDto } from './dto/admin-recipe-response.dto';
 import { AdminReviewListResponseDto } from './dto/admin-review-response.dto';
+import { AdminAuthorListResponseDto } from './dto/admin-author-response.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PoliciesGuard } from '../casl/guards/policies.guard';
 import { CheckPolicies } from '../casl/decorators/check-policies.decorator';
@@ -34,6 +35,19 @@ export class AdminController {
   @ApiForbiddenResponse({ description: 'Только MODERATOR/ADMIN' })
   findRecipes(@Query() query: AdminQueryDto) {
     return this.adminService.findRecipes(query);
+  }
+
+  @Get('recipes/authors')
+  @CheckPolicies((ability: AppAbility) => ability.can(Action.Read, 'all'))
+  @ApiOperation({ summary: 'Фильтрация: авторы, у которых есть рецепты' })
+  @ApiOkResponse({
+    type: AdminAuthorListResponseDto,
+    description: 'Авторы с числом рецептов для селекта фильтра',
+  })
+  @ApiUnauthorizedResponse({ description: 'Требуется авторизация' })
+  @ApiForbiddenResponse({ description: 'Только MODERATOR/ADMIN' })
+  findRecipeAuthors() {
+    return this.adminService.findRecipeAuthors();
   }
 
   @Get('reviews')

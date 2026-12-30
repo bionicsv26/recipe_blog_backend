@@ -5,6 +5,10 @@ import {
   limitField,
   textField,
 } from '../../common/dto/query.schema';
+import {
+  emptyToUndefined,
+  toArray,
+} from '../../common/utils/query-preprocess.util';
 
 export const RecipeSortBy = {
   CREATED_AT: 'createdAt',
@@ -12,20 +16,6 @@ export const RecipeSortBy = {
   POPULAR: 'popular',
   COOK_TIME: 'cookTime',
 } as const;
-
-const emptyToUndefined = (val: unknown) => {
-  if (typeof val === 'string') {
-    const trimmed = val.trim();
-    return trimmed === '' ? undefined : trimmed;
-  }
-  return val;
-};
-
-// Express отдаёт строку при одном значении и массив при нескольких
-const toArray = (val: unknown): unknown => {
-  if (val === undefined || val === null || val === '') return undefined;
-  return Array.isArray(val) ? val : [val];
-};
 
 export const QueryRecipeSchema = z.object({
   page: pageField,
