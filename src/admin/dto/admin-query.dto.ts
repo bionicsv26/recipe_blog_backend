@@ -1,8 +1,10 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { emptyToUndefined } from '../../common/utils/query-preprocess.util';
+import { textField } from '../../common/dto/query.schema';
 
 const AdminQuerySchema = z.object({
+  search: textField(100),
   authorId: z.preprocess(
     emptyToUndefined,
     z.uuid({ message: 'Invalid author UUID' }).optional(),

@@ -2,33 +2,67 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminQueryDto } from './dto/admin-query.dto';
+import { escapeLike } from '../common/dto/query.schema';
 
 @Injectable()
 export class AdminService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Один источник условий для findMany и count: раньше count шёл без where,
-   * и total расходился бы с длиной отфильтрованного списка.
+   * Календарный день трактуется в UTC. Полуоткрытый интервал [from, to+1)
+   * включает конец диапазона целиком, без границы 23:59:59.999.
    */
-  private buildRecipeWhere(query: AdminQueryDto): Prisma.RecipeWhereInput {
-    const { authorId, createdFrom, createdTo, status } = query;
+  private buildCreatedAtFilter(
+    createdFrom?: string,
+    createdTo?: string,
+  ): Prisma.DateTimeFilter | undefined {
+    if (!createdFrom && !createdTo) return undefined;
 
     let createdBefore: Date | undefined;
     if (createdTo) {
-      // Полуоткрытый интервал: конец дня включительно, без границы 23:59:59.999.
       createdBefore = new Date(`${createdTo}T00:00:00.000Z`);
       createdBefore.setUTCDate(createdBefore.getUTCDate() + 1);
     }
 
     return {
+      ...(createdFrom && { gte: new Date(`${createdFrom}T00:00:00.000Z`) }),
+      ...(createdBefore && { lt: createdBefore }),
+    };
+  }
+
+  private buildRecipeWhere(query: AdminQueryDto): Prisma.RecipeWhereInput {
+    const { authorId, createdFrom, createdTo, status } = query;
+    const createdAt = this.buildCreatedAtFilter(createdFrom, createdTo);
+
+    return {
       ...(status !== 'all' && { isPublished: status === 'published' }),
       ...(authorId && { authorId }),
-      ...((createdFrom || createdBefore) && {
-        createdAt: {
-          ...(createdFrom && { gte: new Date(`${createdFrom}T00:00:00.000Z`) }),
-          ...(createdBefore && { lt: createdBefore }),
-        },
+      ...(createdAt && { createdAt }),
+    };
+  }
+
+  /**
+   * authorId у отзывов — автор отзыва, а не автор рецепта: DTO общий,
+   * смысл поля задаётся сущностью.
+   */
+  private buildReviewWhere(query: AdminQueryDto): Prisma.ReviewWhereInput {
+    const { search, authorId, createdFrom, createdTo } = query;
+    const term = search ? escapeLike(search) : undefined;
+    const createdAt = this.buildCreatedAtFilter(createdFrom, createdTo);
+
+    return {
+      ...(authorId && { userId: authorId }),
+      ...(createdAt && { createdAt }),
+      ...(term && {
+        OR: [
+          { comment: { contains: term, mode: 'insensitive' } },
+          {
+            user: {
+              profile: { username: { contains: term, mode: 'insensitive' } },
+            },
+          },
+          { recipe: { title: { contains: term, mode: 'insensitive' } } },
+        ],
       }),
     };
   }
@@ -119,9 +153,11 @@ export class AdminService {
   async findReviews(query: AdminQueryDto) {
     const { page, limit } = query;
     const skip = (page - 1) * limit;
+    const where = this.buildReviewWhere(query);
 
     const [items, total] = await this.prisma.$transaction([
       this.prisma.review.findMany({
+        where,
         skip,
         take: limit,
         orderBy: { createdAt: 'desc' },
@@ -136,7 +172,7 @@ export class AdminService {
           recipe: { select: { id: true, title: true, slug: true } },
         },
       }),
-      this.prisma.review.count(),
+      this.prisma.review.count({ where }),
     ]);
 
     return {
