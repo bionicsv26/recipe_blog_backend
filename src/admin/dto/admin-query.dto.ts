@@ -14,6 +14,22 @@ const AdminQuerySchema = z.object({
   // getTimezoneOffset() клиента: UTC минус локальное, для Москвы -180.
   // Без него календарный день трактуется в UTC и сдвигается на границе суток.
   tzOffset: z.coerce.number().int().min(-840).max(840).default(0),
+  minRating: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).max(5).optional(),
+  ),
+  maxRating: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).max(5).optional(),
+  ),
+  photos: z.preprocess(
+    emptyToUndefined,
+    z.enum(['all', 'with', 'without']).default('all'),
+  ),
+  text: z.preprocess(
+    emptyToUndefined,
+    z.enum(['all', 'with', 'without']).default('all'),
+  ),
   status: z.preprocess(
     emptyToUndefined,
     z.enum(['all', 'published', 'drafts']).default('all'),

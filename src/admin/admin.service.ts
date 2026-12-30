@@ -56,7 +56,17 @@ export class AdminService {
    * смысл поля задаётся сущностью.
    */
   private buildReviewWhere(query: AdminQueryDto): Prisma.ReviewWhereInput {
-    const { search, authorId, createdFrom, createdTo, tzOffset } = query;
+    const {
+      search,
+      authorId,
+      createdFrom,
+      createdTo,
+      tzOffset,
+      minRating,
+      maxRating,
+      photos,
+      text,
+    } = query;
     const term = search ? escapeLike(search) : undefined;
     const createdAt = this.buildCreatedAtFilter(
       createdFrom,
@@ -64,9 +74,20 @@ export class AdminService {
       tzOffset,
     );
 
+    const hasRating = minRating !== undefined || maxRating !== undefined;
+    const rating: Prisma.IntFilter = {
+      ...(minRating !== undefined && { gte: minRating }),
+      ...(maxRating !== undefined && { lte: maxRating }),
+    };
+
     return {
       ...(authorId && { userId: authorId }),
       ...(createdAt && { createdAt }),
+      ...(hasRating && { rating }),
+      ...(photos === 'with' && { images: { some: {} } }),
+      ...(photos === 'without' && { images: { none: {} } }),
+      ...(text === 'with' && { comment: { not: null } }),
+      ...(text === 'without' && { comment: null }),
       ...(term && {
         OR: [
           { comment: { contains: term, mode: 'insensitive' } },
