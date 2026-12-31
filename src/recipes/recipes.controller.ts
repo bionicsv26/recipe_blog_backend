@@ -134,14 +134,17 @@ export class RecipesController {
   ) {
     const recipe = await this.recipesService.findBySlug(slug, currentUser);
 
-    // Определяем идентификатор клиента (ID авторизованного пользователя или IP)
-    const clientIdentifier =
-      currentUser?.id || req.ip || req.socket.remoteAddress || 'anonymous';
+    // Черновик и просмотр автором своего рецепта не должны двигать счётчик:
+    // по viewsCount сортируется «Популярные» в каталоге.
+    if (recipe.isPublished && recipe.authorId !== currentUser?.id) {
+      const clientIdentifier =
+        currentUser?.id || req.ip || req.socket.remoteAddress || 'anonymous';
 
-    // Инкремент в фоне, не блокируя отдачу ответа
-    this.recipesViewService
-      .incrementView(recipe.id, clientIdentifier)
-      .catch(() => {});
+      // Инкремент в фоне, не блокируя отдачу ответа
+      this.recipesViewService
+        .incrementView(recipe.id, clientIdentifier)
+        .catch(() => {});
+    }
 
     return recipe;
   }

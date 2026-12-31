@@ -88,6 +88,9 @@ export class RecipesViewService {
     this.isSyncing = true;
     try {
       await this.flushPendingViews();
+    } catch (error) {
+      // Без catch исключение уходит в планировщик как unhandled rejection.
+      this.logger.error('Синхронизация просмотров прервана', error);
     } finally {
       this.isSyncing = false;
     }
@@ -185,18 +188,35 @@ export class RecipesViewService {
    * HINCRBY аддитивен, поэтому возврат безопасно смешивается с новыми
    * инкрементами, пришедшими за время синхронизации. Перезапись через
    * HSET затёрла бы их.
-   * Отправляется одним pipeline вместо N последовательных round trips.
+   *
+   * Не бросает: вызывающий цикл должен дойти до остальных чанков.
+   * pipeline.exec() не бросает на ошибках команд — их нужно смотреть в результате,
+   * иначе дельты теряются молча. Невозвращённое логируется целиком для ручного возврата.
    */
   private async restoreDeltas(entries: [string, string][]): Promise<void> {
     if (entries.length === 0) {
       return;
     }
 
-    const pipeline = this.redis.client.pipeline();
-    for (const [recipeId, countStr] of entries) {
-      pipeline.hincrby(this.HASH_KEY, recipeId, parseInt(countStr, 10));
-    }
+    try {
+      const pipeline = this.redis.client.pipeline();
+      for (const [recipeId, countStr] of entries) {
+        pipeline.hincrby(this.HASH_KEY, recipeId, parseInt(countStr, 10));
+      }
 
-    await pipeline.exec();
+      const results = await pipeline.exec();
+      const failed = (results ?? []).filter(([error]) => error !== null);
+
+      if (failed.length > 0) {
+        this.logger.error(
+          `Не возвращены ${failed.length} дельт из ${entries.length}: ${JSON.stringify(entries)}`,
+        );
+      }
+    } catch (error) {
+      this.logger.error(
+        `Возврат дельт не удался, потеряны: ${JSON.stringify(entries)}`,
+        error,
+      );
+    }
   }
 }
