@@ -54,21 +54,27 @@ export class TagsService {
   /**
    * Наиболее популярные теги.
    *
-   * TAG-11: сортировка и счётчик по опубликованным рецептам — иначе
-   * черновики влияли на порядок популярности в публичном списке.
+   * TAG-11: и порядок, и счётчик — только по опубликованным рецептам.
+   * orderBy по _count связи фильтровать нельзя, поэтому сортируем
+   * по тому же счётчику, что уходит клиенту.
    */
   async findPopular(limit = 10) {
-    return this.prisma.tag.findMany({
-      take: limit,
-      orderBy: {
-        recipes: { _count: 'desc' },
-      },
+    const tags = await this.prisma.tag.findMany({
+      where: { recipes: { some: { recipe: { isPublished: true } } } },
       include: {
         _count: {
           select: { recipes: { where: { recipe: { isPublished: true } } } },
         },
       },
     });
+
+    return tags
+      .sort(
+        (a, b) =>
+          b._count.recipes - a._count.recipes ||
+          a.name.localeCompare(b.name, 'ru'),
+      )
+      .slice(0, limit);
   }
 
   /**
